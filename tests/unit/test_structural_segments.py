@@ -97,3 +97,74 @@ def test_support_off_the_nodes_still_reported():
     translator.translate(model)
 
     assert "1 declared support point(s) matched no structural node and were ignored" in translator.report
+
+
+def test_support_types_beside_the_points_survive_the_json():
+    """The points as compas_timber has them, [x, y, z]; the types in support_types
+    (as Tekton Support writes them) - read back from a model's JSON."""
+    from compas.data import json_dumps
+    from compas.data import json_loads
+
+    model, girder, leg = _girder_and_leg()
+    girder.attributes["support_points"] = [[0, 0, 0], [4, 0, 0]]
+    girder.attributes["support_types"] = {"1": "roller"}  # point 0 has none: pinned
+    leg.attributes["support_points"] = [[2, 0, -3]]
+    leg.attributes["support_types"] = {"0": "fixed"}
+
+    loaded = json_loads(json_dumps(model))
+    structural = TimberToStructural().translate(loaded)
+
+    count = {support.name: len(support.nodes) for support in structural.supports}
+    assert count == {"Designated pinned support": 1, "Designated roller support": 1, "Designated fixed support": 1}
+
+
+def test_a_tapered_girder_gives_each_piece_its_two_end_depths():
+    """A 6 m girder 0.4 deep at its start to 0.8 at its end, a leg at 3 m: 0.4-0.6 and 0.6-0.8."""
+    model = TimberModel()
+    girder = Beam.from_centerline(Line(Point(0, 0, 0), Point(6, 0, 0)), 0.2, 0.6, z_vector=Vector(0, 0, 1))
+    leg = Beam.from_centerline(Line(Point(3, 0, -3), Point(3, 0, 0)), 0.2, 0.2, z_vector=Vector(1, 0, 0))
+    model.add_element(girder)
+    model.add_element(leg)
+    TButtJoint.create(model, leg, girder)
+    girder.attributes["height_profile"] = [[0.0, 0.4], [6.0, 0.8]]
+    girder.attributes["support_points"] = [[0, 0, 0], [6, 0, 0]]
+    leg.attributes["support_points"] = [[3, 0, -3]]
+
+    structural = TimberToStructural(source_units="m").translate(model)
+
+    sections = {s.id: s for s in structural.sections}
+    nodes = {n.id: n.point for n in structural.nodes}
+    pieces = []
+    for member in structural.members:
+        if member.section_end_id is None:
+            continue
+        x = (nodes[member.node_start].x, nodes[member.node_end].x)
+        pieces.append((x, round(sections[member.section_id].height, 3), round(sections[member.section_end_id].height, 3)))
+    expect = {((0.0, 3.0), 0.4, 0.6), ((3.0, 6.0), 0.6, 0.8)}
+    flipped = {((b, a), hb, ha) for (a, b), ha, hb in expect}
+    assert len(pieces) == 2 and all(p in expect | flipped for p in pieces)
+
+
+def test_the_material_comes_from_the_element():
+    """A grade in the beam's attributes, or compas_model's own material on it: the member's material."""
+    from compas_model.materials import Timber
+
+    model = TimberModel()
+    a = Beam.from_centerline(Line(Point(0, 0, 0), Point(4, 0, 0)), 0.2, 0.4, z_vector=Vector(0, 0, 1))
+    b = Beam.from_centerline(Line(Point(0, 1, 0), Point(4, 1, 0)), 0.2, 0.4, z_vector=Vector(0, 0, 1))
+    model.add_element(a)
+    model.add_element(b)
+    a.attributes["material"] = "BU-SSH40h"
+    beech = Timber(name="SSH40h")
+    model.add_material(beech)
+    b.material = beech
+    for beam in (a, b):
+        beam.attributes["support_points"] = [[0, beam.centerline.start.y, 0], [4, beam.centerline.start.y, 0]]
+
+    structural = TimberToStructural(source_units="m").translate(model)
+
+    sections = {s.id: s for s in structural.sections}
+    used = {sections[m.section_id].material_id for m in structural.members}
+    assert len(used) == 1  # the alias is the same grade: one material for both beams
+    grade = structural.materials[used.pop()]
+    assert grade.name == "BU-SSH40h" and grade.E0_mean == 14200 and grade.library_base == "GL28h"

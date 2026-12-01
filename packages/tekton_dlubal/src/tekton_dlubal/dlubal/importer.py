@@ -17,6 +17,20 @@ from tekton_dlubal.dlubal.mappers.mapper_sets import LoadTransferMapper
 from tekton_dlubal.dlubal.mappers.mapper_sets import MemberSetMapper
 # Translator removed here, handled upstream
 
+
+def used_sections(structural_model):
+    """The ids of the sections RFEM must have: every beam's start section and, on a tapered
+    member, its end section too (left out, RFEM refused the member: 'Cross-section - At member
+    end j: the object does not exist', 2026-12-01). Rigid links and couplings carry none."""
+    used = set()
+    for m in structural_model.members:
+        if m.member_type in ("RIGID", "COUPLING"):
+            continue
+        used.add(m.section_id)
+        if getattr(m, "section_end_id", None) is not None:
+            used.add(m.section_end_id)
+    return used
+
 class DlubalImporter:
     """Orchestrates the export from the neutral structural model to Dlubal via gRPC."""
     
@@ -57,6 +71,7 @@ class DlubalImporter:
         self.backend_map = self._load_map()
         #: Filled by run() when design is on: what the add-on setup did.
         self.design_report = None
+        self.material_report = None
 
         if legacy:
             names = ", ".join(sorted(legacy))
@@ -178,7 +193,7 @@ class DlubalImporter:
             # Only the sections a beam uses. Rigid links and couplings carry no
             # section in RFEM, and the translator's "Rigid" placeholder is no
             # name RFEM 6.16 parses ("Ungueltiger Querschnittsname", 2026-11-17).
-            used = {m.section_id for m in structural_model.members if m.member_type not in ("RIGID", "COUPLING")}
+            used = used_sections(structural_model)
             for s in structural_model.sections:
                 if s.id in used:
                     objects.append(member_mapper.map_section(s))
@@ -265,6 +280,13 @@ class DlubalImporter:
                 settings.general_target_length_of_fe = float(self.mesh_size)
                 conn.application.set_mesh_settings(mesh_settings=settings)
 
+            # 4b. A grade RFEM's library lacks (BU-SSH40h): the base grade's
+            # material, overwritten with the grade's values (Christoph: overwrite
+            # an existing material, do not create a new one).
+            self.material_report = self._overwrite_member_materials(conn, structural_model, member_mapper)
+            if self.material_report:
+                print("Materials overwritten: " + "; ".join(self.material_report))
+
             # 5. Plate stiffness: the library's orthotropic variant is a one-way
             # slab; the neutral plate is isotropic (see plate_material_values).
             if structural_model.surfaces:
@@ -280,6 +302,41 @@ class DlubalImporter:
             else:
                 disable_timber_design(conn)
             return True
+
+    @staticmethod
+    def _overwrite_member_materials(conn, structural_model, member_mapper):
+        """Write a grade's values over its library base, per material that has one.
+
+        Get / set / update as the plate values. Returns one line per material:
+        the keys set, and those RFEM's tree did not have (not set).
+        """
+        from dlubal.api import common
+
+        from tekton_core.core.materials import Material as NeutralMaterial
+
+        Material = conn.api.structure_core.Material
+        report = []
+        for mat_id, material in structural_model.materials.items():
+            material = NeutralMaterial.resolve(material)
+            if not material.library_base:
+                continue
+            current = conn.application.get_object(Material(no=mat_id))
+            tree = current.material_values.rows[0].material_values_tree
+            done, missing = [], []
+            for key, value in member_mapper.member_material_values(material).items():
+                try:
+                    common.tree_table.set_values_by_key(tree=tree, key=key, values=[value])
+                    done.append(key)
+                except Exception:
+                    missing.append(key)
+            conn.application.update_object(Material(
+                no=mat_id, user_defined=True, name=material.name,
+                material_values=current.material_values,
+                standard_parameters=current.standard_parameters))
+            report.append("{} over {}: set {}{}".format(
+                material.name, material.library_base, ", ".join(done) or "-",
+                "; not in RFEM's tree: " + ", ".join(missing) if missing else ""))
+        return report
 
     @staticmethod
     def _set_plate_material_values(conn, structural_model, member_mapper):

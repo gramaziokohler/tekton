@@ -20,6 +20,15 @@ Which panels are loaded is decided in plan: a panel is in when its centroid
 lies inside the regions by the even-odd rule, so an outline plus an inner
 curve is the ring between them (a canopy around a supported field).
 
+A one-way span (``span="x"`` or ``"y"``: decking, joists or a secondary
+structure that bears on two girders only) replaces the rule for rectangles
+with sides along x and y: the load goes to the two sides across the span, none
+to the other two. Each region is then a loaded part of its panel, clipped to
+it - a cell of an open bay - and hands its load to the two sides by the lever
+rule (its centre nearer one side, that side carries more), spread along them
+over the stretch it covers. Regions add up there (no even-odd); a region that
+is no such rectangle loads its whole panel when it holds the centroid.
+
 Pure Python, no Rhino and no Python 3.10 syntax: it runs inside Rhino too.
 """
 
@@ -246,7 +255,75 @@ def edge_widths(panel):
     return widths, "centroid"
 
 
-def distribute_area_load(model, pressure, regions=None, level=None, tol=1e-3, band=None, slope=None):
+SPANS = ("x", "y")
+
+
+def axis_rectangle(points, tol=1e-6):
+    """``(x0, y0, x1, y1)`` of a polygon that is a rectangle with sides along x and y
+    (collinear vertices allowed), else None."""
+    corners = [points[i] for i in _sides(points)]
+    if len(corners) != 4:
+        return None
+    xs = sorted(set(round(p[0] / tol) * tol for p in corners))
+    ys = sorted(set(round(p[1] / tol) * tol for p in corners))
+    if len(xs) != 2 or len(ys) != 2:
+        return None
+    return xs[0], ys[0], xs[1], ys[1]
+
+
+def one_way_widths(panel, span, pieces=None, tol=1e-3):
+    """Tributary widths per panel edge for a one-way span: line load = pressure * width.
+
+    ``span`` "x" or "y"; ``pieces`` the loaded parts of the panel as
+    ``(x0, y0, x1, y1)`` (None: all of it). Each piece's load goes to the two
+    sides across the span, by the lever rule, spread over the stretch of them it
+    covers. Returns ``(widths, area)``, or None for a panel that is not a
+    rectangle along x and y.
+    """
+    rect = axis_rectangle(panel["points"])
+    if rect is None or span not in SPANS:
+        return None
+    a = 0 if span == "x" else 1  # the span's axis; the bearing sides lie across it
+    lo, hi = (rect[0], rect[2]) if a == 0 else (rect[1], rect[3])
+    length = hi - lo
+    widths = [0.0] * len(panel["edges"])
+    area = 0.0
+    for x0, y0, x1, y1 in pieces or [rect]:
+        s0, s1, c0, c1 = (x0, x1, y0, y1) if a == 0 else (y0, y1, x0, x1)
+        piece = (s1 - s0) * (c1 - c0)
+        if piece <= 0:
+            continue
+        area += piece
+        centre = 0.5 * (s0 + s1)
+        for side, share in ((lo, (hi - centre) / length), (hi, (centre - lo) / length)):
+            for k, (_member, p, q) in enumerate(panel["edges"]):
+                if abs(p[a] - side) > tol or abs(q[a] - side) > tol:
+                    continue
+                e0, e1 = sorted((p[1 - a], q[1 - a]))
+                overlap = min(e1, c1) - max(e0, c0)
+                if overlap > 0 and e1 > e0:
+                    widths[k] += piece * share * overlap / (c1 - c0) / (e1 - e0)
+    return widths, area
+
+
+def _pieces(rect, regions):
+    """The parts of a panel (``rect``) the regions load: each rectangular region clipped to it;
+    a region of any other shape the whole panel if it holds the centre. None: nothing."""
+    pieces = []
+    centre = (0.5 * (rect[0] + rect[2]), 0.5 * (rect[1] + rect[3]))
+    for region in regions:
+        r = axis_rectangle(region)
+        if r is None:
+            if point_in_regions(centre, [region]):
+                pieces.append(rect)
+            continue
+        clip = (max(r[0], rect[0]), max(r[1], rect[1]), min(r[2], rect[2]), min(r[3], rect[3]))
+        if clip[2] - clip[0] > 1e-9 and clip[3] - clip[1] > 1e-9:
+            pieces.append(clip)
+    return pieces or None
+
+
+def distribute_area_load(model, pressure, regions=None, level=None, tol=1e-3, band=None, slope=None, span=None):
     """Line loads on the members framing the loaded panels.
 
     Parameters
@@ -287,17 +364,34 @@ def distribute_area_load(model, pressure, regions=None, level=None, tol=1e-3, ba
     magnitude = math.sqrt(px * px + py * py + pz * pz)
     loads = {}
     for panel in panels:
-        if regions and not point_in_regions(_centroid(panel["points"]), regions):
-            continue
-        widths, rule = edge_widths(panel)
+        rect = axis_rectangle(panel["points"]) if span else None
+        if rect is not None:
+            pieces = _pieces(rect, regions) if regions else [rect]
+            if not pieces:
+                continue
+            widths, area = one_way_widths(panel, span, pieces, tol=tol)
+            rule = "one-way " + span
+            whole = all(p == rect for p in pieces) and len(pieces) == 1
+        else:
+            if regions and not point_in_regions(_centroid(panel["points"]), regions):
+                continue
+            widths, rule = edge_widths(panel)
+            if span:
+                rule += " (not a rectangle along x and y)"
+            area = _signed_area(panel["points"])
+            whole = True
         info["rules"][rule] = info["rules"].get(rule, 0) + 1
         info["panels_loaded"] += 1
-        area = _signed_area(panel["points"])
         info["area"] += area
         for (member_id, a, b), width in zip(panel["edges"], widths):
+            if not width:
+                continue  # an edge along a one-way span carries nothing: no load on it
             f = loads.get(member_id, (0.0, 0.0, 0.0))
             loads[member_id] = (f[0] + px * width, f[1] + py * width, f[2] + pz * width)
-        info["fields"].append(_field_record(panel, by_id, tol))
+        if whole:
+            info["fields"].append(_field_record(panel, by_id, tol))
+        else:
+            info["partial"] = info.get("partial", 0) + 1
     info["total"] = magnitude * info["area"]
     info["members"] = len(loads)
     return loads, info
@@ -316,6 +410,77 @@ def _field_record(panel, by_id, tol):
         "nodes": nodes,
         "members": [member_id for member_id, _a, _b in panel["edges"]],
     }
+
+
+def area_load_specs(regions, pressures, load_cases, level=None, band=None, transfer=False, spans=None):
+    """The Area Load component's descriptions: a pressure and a load case per region.
+
+    ``pressures`` and ``load_cases`` are matched to ``regions`` by index, as
+    Grasshopper matches lists: a shorter list repeats its last item, so one
+    pressure and one load case load every region alike. Regions with the same
+    pressure and load case make one description, the even-odd rule among them
+    (an outline and an inner curve stay a ring). Pattern loading is a load case
+    per group of regions.
+
+    Parameters
+    ----------
+    regions : list of polygons
+        Plan polygons [(x, y, z), ...] in document units; empty = the whole level.
+    pressures : list of (x, y, z)
+        kN/m2 as vectors.
+    load_cases : list
+        Objects with ``id`` and ``name`` (TektonLoadCase), or None for case 1.
+    level, band, transfer
+        As the component's inputs, the same for every description.
+    spans : list, optional
+        A span per region, matched as the pressures: "x" or "y" for a one-way
+        span (see the module), None or "" for the 45-degree rule.
+
+    Returns
+    -------
+    list of dict
+        One description per (pressure, load case), in the order they first appear.
+    """
+    pressures = [p for p in pressures or [] if p is not None]
+    cases = list(load_cases or []) or [None]
+    if not pressures:
+        raise ValueError("no pressure")
+    if not regions and (len(pressures) > 1 or len(cases) > 1):
+        raise ValueError("a pressure or load case per region needs the regions")
+
+    def pick(values, i):
+        return values[min(i, len(values) - 1)]
+
+    spans = [str(v).strip().lower() if v else None for v in (spans or [])] or [None]
+    for value in spans:
+        if value is not None and value not in SPANS:
+            raise ValueError("span is 'x', 'y' or empty, not {!r}".format(value))
+    if not regions and len(spans) > 1:
+        raise ValueError("a span per region needs the regions")
+
+    specs, by_key = [], {}
+    for i in range(max(len(regions or []), 1)):
+        pressure = [float(v) for v in pick(pressures, i)]
+        case = pick(cases, i)
+        case_id = getattr(case, "id", 1)
+        span = pick(spans, i)
+        key = (tuple(pressure), case_id, span)
+        if key not in by_key:
+            by_key[key] = {
+                "kind": "area",
+                "regions": [],
+                "pressure": pressure,
+                "load_case_id": case_id,
+                "level": None if level is None else float(level),
+                "band": None if band is None else float(band),
+                "transfer_surface": bool(transfer),
+                "name": getattr(case, "name", None),
+                "span": span,
+            }
+            specs.append(by_key[key])
+        if regions:
+            by_key[key]["regions"].append(regions[i])
+    return specs
 
 
 def apply_area_load(structural, load, to_meters=1.0, report=None):
@@ -346,12 +511,21 @@ def apply_area_load(structural, load, to_meters=1.0, report=None):
     if band is not None and slope is None:
         slope = 0.25  # a shaped roof's girders rise a little; columns and braces do not pass
     case = load.get("load_case_id", 1)
+    span = load.get("span")
     line_loads, info = distribute_area_load(
-        structural, load["pressure"], regions=regions or None, level=level, band=band, slope=slope)
+        structural, load["pressure"], regions=regions or None, level=level, band=band, slope=slope, span=span)
+    transfer = bool(load.get("transfer_surface", False))
+    if transfer and info.get("partial"):
+        # A load transfer surface loads a whole field; a cell of one cannot be.
+        report.append("Area load LC {}: {} field(s) loaded only in part (cells of an open bay) - "
+                      "member loads instead of load transfer surfaces.".format(case, info["partial"]))
+        transfer = False
 
     next_id = max([m.id for m in structural.member_loads] or [0]) + 1
     ids = []
     for member_id, force in sorted(line_loads.items(), key=lambda kv: str(kv[0])):
+        if not any(force):
+            continue
         structural.member_loads.append(StructuralMemberLoad(id=next_id, member_id=member_id, load_case_id=case,
                                                             force=Vector(*force)))
         ids.append(next_id)
@@ -367,7 +541,8 @@ def apply_area_load(structural, load, to_meters=1.0, report=None):
             name=load.get("name"),
             panels=info["fields"],
             member_load_ids=ids,
-            transfer_surface=bool(load.get("transfer_surface", False)),
+            transfer_surface=transfer,
+            span=span,
         ))
 
     name = load.get("name") or "LC {}".format(case)
@@ -381,7 +556,7 @@ def apply_area_load(structural, load, to_meters=1.0, report=None):
                 "" if band is None else " (band {:.2f} m, slope <= {:.2f})".format(band, slope),
                 info["panels_loaded"], info["panels"], info["area"], info["total"], info["members"],
                 ", ".join("{} {}".format(n, rule) for rule, n in sorted(info["rules"].items())) or "-",
-                "; RFEM: load transfer surfaces" if load.get("transfer_surface") else ""))
+                "; RFEM: load transfer surfaces" if transfer else ""))
         if not info["panels_loaded"]:
             report.append("  The regions contain no field centre - check the curves (they are tested in plan).")
         if info["pruned"]:
@@ -441,3 +616,105 @@ def split_range(ranges, start, end):
         b = 1.0 if b > 1.0 - 1e-9 else b
         out.append((member_id, a, b))
     return out
+
+
+# --- line loads along curves ------------------------------------------------------
+
+def line_members(model, lines, tol=0.15, band=None, slope=0.25):
+    """The horizontal beam members lying along plan polylines, with how much of each the
+    lines cover: ``{member_id: covered fraction}`` (0..1, of its plan length).
+
+    A member counts when both its ends lie within ``tol`` of a segment's line in plan and
+    it runs parallel to it; the columns and braces below do not pass (``slope``: rise per
+    metre in plan, as :func:`level_members`). ``band``: below the highest level, the depth
+    the members may lie in (None: every level).
+    """
+    _z, members = level_members(model, band=band if band is not None else 1e6, slope=slope)
+    covered = {}
+    for line in lines:
+        for p, q in zip(line, line[1:]):
+            length = math.hypot(q[0] - p[0], q[1] - p[1])
+            if length < 1e-9:
+                continue
+            u = ((q[0] - p[0]) / length, (q[1] - p[1]) / length)
+            for member, a, b in members:
+                if any(abs((c[0] - p[0]) * u[1] - (c[1] - p[1]) * u[0]) > tol for c in (a, b)):
+                    continue  # an end off the line
+                ta = (a[0] - p[0]) * u[0] + (a[1] - p[1]) * u[1]
+                tb = (b[0] - p[0]) * u[0] + (b[1] - p[1]) * u[1]
+                span = abs(tb - ta)
+                if span < 1e-9:
+                    continue
+                overlap = min(max(ta, tb), length) - max(min(ta, tb), 0.0)
+                if overlap > 1e-9:
+                    covered[member.id] = min(1.0, covered.get(member.id, 0.0) + overlap / span)
+    return covered
+
+
+def line_load_specs(lines, forces, load_cases, band=None):
+    """The Line Load component's descriptions: a force (kN/m) and a load case per line,
+    matched as :func:`area_load_specs` (a shorter list repeats its last); lines with the same
+    force and load case make one description."""
+    forces = [f for f in forces or [] if f is not None]
+    cases = list(load_cases or []) or [None]
+    if not forces:
+        raise ValueError("no force")
+    if not lines:
+        raise ValueError("no lines")
+
+    def pick(values, i):
+        return values[min(i, len(values) - 1)]
+
+    specs, by_key = [], {}
+    for i, line in enumerate(lines):
+        force = [float(v) for v in pick(forces, i)]
+        case = pick(cases, i)
+        key = (tuple(force), getattr(case, "id", 1))
+        if key not in by_key:
+            by_key[key] = {"kind": "line", "lines": [], "force": force, "load_case_id": key[1],
+                           "band": None if band is None else float(band), "name": getattr(case, "name", None)}
+            specs.append(by_key[key])
+        by_key[key]["lines"].append(line)
+    return specs
+
+
+def apply_line_load(structural, load, to_meters=1.0, report=None, tol=0.15):
+    """Put one line load (the Line Load component's description: ``lines``, ``force`` in kN/m,
+    ``load_case_id``, ``band``) on the members lying along its lines (:func:`line_members`).
+
+    A member the lines cover only in part gets the load scaled by that part, over its whole
+    length: the total kept, as every backend takes it (RFEM's member loads here have no range).
+    Returns ``{"members", "partial", "total"}``. Plain Python 3.9: it runs inside Rhino too.
+    """
+    from compas.geometry import Vector
+
+    from tekton_core.core.model import StructuralMemberLoad
+
+    report = report if report is not None else []
+    lines = [[[c * to_meters for c in point] for point in line] for line in load.get("lines") or []]
+    band = load.get("band")
+    band = None if band is None else band * to_meters
+    covered = line_members(structural, lines, tol=tol, band=band)
+    nodes = {n.id: n.point for n in structural.nodes}
+    by_id = {m.id: m for m in structural.members}
+    fx, fy, fz = (float(v) for v in load["force"])
+    next_id = max([m.id for m in structural.member_loads] or [0]) + 1
+    total = 0.0
+    for member_id, part in sorted(covered.items(), key=lambda kv: str(kv[0])):
+        m = by_id[member_id]
+        a, b = nodes[m.node_start], nodes[m.node_end]
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        structural.member_loads.append(StructuralMemberLoad(
+            id=next_id, member_id=member_id, load_case_id=load.get("load_case_id", 1),
+            force=Vector(fx * part, fy * part, fz * part)))
+        next_id += 1
+        total += math.sqrt(fx * fx + fy * fy + fz * fz) * part * length
+    partial = sum(1 for part in covered.values() if part < 0.99)
+    length = sum(math.hypot(q[0] - p[0], q[1] - p[1]) for line in lines for p, q in zip(line, line[1:]))
+    name = load.get("name") or "LC {}".format(load.get("load_case_id", 1))
+    report.append("Line load {} kN/m ({}): {:.1f} m of line, {} members, {:.1f} kN{}".format(
+        [round(v, 3) for v in load["force"]], name, length, len(covered), total,
+        "; {} covered only in part (scaled)".format(partial) if partial else ""))
+    if lines and not covered:
+        report.append("  No horizontal member lies along the lines - check them (tested in plan, {} m).".format(tol))
+    return {"members": len(covered), "partial": partial, "total": total}

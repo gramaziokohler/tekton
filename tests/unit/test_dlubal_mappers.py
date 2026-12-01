@@ -228,3 +228,77 @@ def test_plate_material_is_isotropic_with_the_neutral_stiffness():
     assert values["nu_xy"] == 0.0 and values["nu_yx"] == 0.0
     for key in ("g_xy", "g_xz", "g_yz"):
         assert values[key] == pytest.approx(values["e_x"] / 2.0)
+
+
+def test_a_tapered_member_varies_linearly_from_start_to_end(member_mapper):
+    member = StructuralMember(id=1, node_start=1, node_end=2, section_id=1, section_end_id=2)
+
+    proto = member_mapper.map_member(member)
+
+    assert proto.cross_section_start == 1 and proto.cross_section_end == 2
+    assert proto.cross_section_distribution_type == rfem.structure_core.Member.CROSS_SECTION_DISTRIBUTION_TYPE_LINEAR
+
+
+def test_a_member_of_one_section_stays_uniform(member_mapper):
+    proto = member_mapper.map_member(_member(1))
+
+    assert proto.cross_section_start == proto.cross_section_end == 1
+    assert proto.cross_section_distribution_type != rfem.structure_core.Member.CROSS_SECTION_DISTRIBUTION_TYPE_LINEAR
+
+
+def test_a_grade_rfem_lacks_starts_from_its_library_base(member_mapper):
+    proto = member_mapper.map_material(1, "BU-SSH40h")
+
+    assert proto.name.startswith("GL28h")
+    values = member_mapper.member_material_values("BU-SSH40h")
+    assert values["e"] == pytest.approx(14200e6) and values["g"] == pytest.approx(1100e6)
+    assert values["gamma"] == pytest.approx(670 * 10.0)  # RFEM's g = 10: it shows rho = gamma / 10
+
+
+def test_a_tapered_members_end_section_is_pushed_too():
+    from types import SimpleNamespace
+
+    from tekton_dlubal.dlubal.importer import used_sections
+
+    model = SimpleNamespace(members=[
+        StructuralMember(id=1, node_start=1, node_end=2, section_id=1, section_end_id=2),
+        StructuralMember(id=2, node_start=2, node_end=3, section_id=1),
+        StructuralMember(id=3, node_start=3, node_end=4, section_id=9, member_type="RIGID"),
+    ])
+    assert used_sections(model) == {1, 2}
+
+
+def test_a_load_rfem_would_read_as_zero_is_left_out():
+    from compas.geometry import Vector
+
+    from tekton_core.core.model import StructuralMemberLoad
+    from tekton_dlubal.dlubal.mappers.mapper_loads import LoadMapper
+
+    mapper = LoadMapper(rfem.structure_core, getattr(rfem, "loads", None))
+    tiny = StructuralMemberLoad(id=1, member_id=1, load_case_id=1, force=Vector(0, 0, -1e-5))
+    real = StructuralMemberLoad(id=2, member_id=1, load_case_id=1, force=Vector(0, 0, -2.0))
+    assert mapper.map_member_load(tiny) == []
+    assert len(mapper.map_member_load(real)) == 1
+
+
+def test_a_load_transfer_surface_takes_its_x_along_global_x():
+    from types import SimpleNamespace
+
+    from tekton_dlubal.dlubal.mappers.mapper_sets import LoadTransferMapper
+
+    mapper = LoadTransferMapper(SimpleNamespace(structure_core=rfem.structure_core), None, None)
+    surface = mapper._surface(1, [1, 2, 3, 4], [1, 2], "x")
+    S = rfem.structure_core.Surface
+    assert surface.load_transfer_direction == S.LOAD_TRANSFER_DIRECTION_IN_X
+    assert surface.has_input_axes_rotation
+    assert surface.input_axes_rotation_specification_type == S.INPUT_AXES_ROTATION_SPECIFICATION_TYPE_PARALLEL_TO_COORDINATE_SYSTEM
+    assert surface.input_axes_coordinate_system == 1
+    assert mapper._surface(2, [1, 2, 3, 4], [1, 2], "y").load_transfer_direction == S.LOAD_TRANSFER_DIRECTION_IN_Y
+
+
+def test_a_field_whose_members_do_not_join_is_no_surface():
+    from tekton_dlubal.dlubal.mappers.mapper_sets import closed_chain
+
+    ends = {1: (1, 2), 2: (2, 3), 3: (3, 4), 4: (4, 1), 5: (9, 3)}
+    assert closed_chain([1, 2, 3, 4], ends)
+    assert not closed_chain([1, 5, 3, 4], ends)  # 5 starts at node 9, not at 2: an open outline

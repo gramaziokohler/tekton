@@ -9,6 +9,7 @@ than as hand-distributed member loads.
 import math
 
 from tekton_core.core.load_distribution import edge_widths
+from tekton_core.core.load_distribution import one_way_widths
 
 
 class MemberSetMapper:
@@ -31,6 +32,10 @@ class MemberSetMapper:
 #: A field is a load transfer surface only when its corners lie in one plane
 #: (RFEM's GEOMETRY_PLANE); farther out of plane than this (m) it stays member loads.
 PLANARITY_TOLERANCE = 0.005
+# A one-way area load's span -> the load transfer surface's direction.
+TRANSFER_DIRECTION = {"x": "LOAD_TRANSFER_DIRECTION_IN_X", "y": "LOAD_TRANSFER_DIRECTION_IN_Y"}
+#: RFEM's global coordinate system (no. 1, "Global XYZ"): the load transfer surfaces' axes follow it.
+GLOBAL_COORDINATE_SYSTEM = 1
 
 
 def _out_of_plane(points):
@@ -79,6 +84,17 @@ def _fan_apex(plan):
     return None
 
 
+
+def closed_chain(members, ends):
+    """Do a field's edge members join end to end, round to the first (``ends``: member id ->
+    its two node ids)? A member not in ``ends`` is taken as joined."""
+    if not members or any(m not in ends for m in members):
+        return True
+    for a, b in zip(members, members[1:] + members[:1]):
+        if not set(ends[a]) & set(ends[b]):
+            return False
+    return True
+
 class LoadTransferMapper:
     """Area loads as RFEM load transfer surfaces, one per loaded field.
 
@@ -119,6 +135,7 @@ class LoadTransferMapper:
         existing = [line.no for line in application.get_object_list([core.Line()])]
         self._next_line = max(existing + list(line_of.values()) + [0]) + 1
         points = {n.id: n.point for n in structural_model.nodes}
+        self._ends = {m.id: (m.node_start, m.node_end) for m in structural_model.members}
 
         surfaces_for = {}  # field key (sorted member ids) -> [(surface key, number)]
         objects, fallback = [], []
@@ -127,7 +144,7 @@ class LoadTransferMapper:
             for panel in area.panels:
                 key = tuple(sorted(str(m) for m in panel["members"]))
                 if key not in surfaces_for:
-                    made = self._field_surfaces(panel, key, points, line_of, objects)
+                    made = self._field_surfaces(panel, key, points, line_of, objects, getattr(area, "span", None))
                     if made is None:
                         fallback.append((area, panel))
                         continue
@@ -135,13 +152,15 @@ class LoadTransferMapper:
                 for surface_key, no in surfaces_for[key]:
                     numbers.append(no)
                     keys.append(surface_key)
-            if numbers:
+            if numbers and max(abs(float(v)) for v in area.pressure) >= 1e-3:  # no surface load of ~0
                 objects.extend(self._surface_loads(area, keys[0], numbers))
 
         # The fields that stay member loads: their own share, by the same rule as before.
         for area, panel in fallback:
             self.report["fields_as_member_loads"] += 1
-            widths, _ = edge_widths({"points": panel["points"], "edges": [tuple(e) for e in panel["edges"]]})
+            shape = {"points": panel["points"], "edges": [tuple(e) for e in panel["edges"]]}
+            one_way = one_way_widths(shape, area.span) if getattr(area, "span", None) else None
+            widths = one_way[0] if one_way else edge_widths(shape)[0]
             p = area.pressure
             for (member_id, _a, _b), width in zip(panel["edges"], widths):
                 load = StructuralMemberLoad(
@@ -150,7 +169,7 @@ class LoadTransferMapper:
                 objects.extend(self.load_mapper.map_member_load(load))
         return objects
 
-    def _field_surfaces(self, panel, key, points, line_of, objects):
+    def _field_surfaces(self, panel, key, points, line_of, objects, span=None):
         """One plane load transfer surface for a planar field, triangles for a warped one.
 
         A warped field (the roof follows the landscape) is no plane, but any
@@ -165,10 +184,15 @@ class LoadTransferMapper:
         lines = [line_of.get(self.numbering.member(m)) for m in members]
         if not all(lines) or not all(corners):
             return None
+        if not closed_chain(members, getattr(self, "_ends", {})):
+            # members that only look joined in plan (two blocks' girders a centimetre apart on a
+            # seam): an open outline stops RFEM's whole calculation (2026-12-01) - member loads
+            self.report["open_fields"] = self.report.get("open_fields", 0) + 1
+            return None
         coords = [[p.x, p.y, p.z] for p in corners]
         if _out_of_plane(coords) <= PLANARITY_TOLERANCE:
             no = self.numbering.surface(self._key(key))
-            objects.append(self._surface(no, lines, [self.numbering.member(m) for m in members]))
+            objects.append(self._surface(no, lines, [self.numbering.member(m) for m in members], span))
             self.report["surfaces"] += 1
             return [(self._key(key), no)]
 
@@ -203,13 +227,13 @@ class LoadTransferMapper:
                 boundary.append(diagonal[b])
             surface_key = "{}:t{}".format(self._key(key), t)
             no = self.numbering.surface(surface_key)
-            objects.append(self._surface(no, boundary, loaded))
+            objects.append(self._surface(no, boundary, loaded, span))
             self.report["surfaces"] += 1
             made.append((surface_key, no))
         self.report["triangulated_fields"] += 1
         return made
 
-    def _surface(self, no, boundary_lines, loaded_members):
+    def _surface(self, no, boundary_lines, loaded_members, span=None):
         S = self.api.structure_core.Surface
         enum = lambda field, name: S.DESCRIPTOR.fields_by_name[field].enum_type.values_by_name[name].number  # noqa: E731
         return S(
@@ -217,10 +241,19 @@ class LoadTransferMapper:
             type=enum("type", "TYPE_LOAD_TRANSFER"),
             geometry=enum("geometry", "GEOMETRY_PLANE"),
             boundary_lines=boundary_lines,
-            load_transfer_direction=enum("load_transfer_direction", "LOAD_TRANSFER_DIRECTION_IN_BOTH"),
+            # one-way: along global x or y (a horizontal surface's axes are the global ones)
+            load_transfer_direction=enum("load_transfer_direction", TRANSFER_DIRECTION.get(span, "LOAD_TRANSFER_DIRECTION_IN_BOTH")),
             load_distribution=enum("load_distribution", "LOAD_DISTRIBUTION_VARYING_LINEAR"),
             loaded_members=loaded_members,
             is_surface_weight_enabled=False,
+            # The direction is the surface's own x / y: RFEM takes its axes from the geometry
+            # (the first boundary line), so half the fields carried "in x" along global Y
+            # (2026-12-01). Axes parallel to the global system: x is global X.
+            has_input_axes_rotation=True,
+            input_axes_rotation_specification_type=enum(
+                "input_axes_rotation_specification_type", "INPUT_AXES_ROTATION_SPECIFICATION_TYPE_PARALLEL_TO_COORDINATE_SYSTEM"),
+            input_axes_coordinate_system=GLOBAL_COORDINATE_SYSTEM,
+            input_axes_axis=enum("input_axes_axis", "INPUT_AXES_AXIS_X"),
         )
 
     @staticmethod

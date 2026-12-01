@@ -89,6 +89,26 @@ def section_constants(width, height):
     return area, iy, iz, rectangle_torsion_constant(b, h)
 
 
+def lobatto(n):
+    """Gauss-Lobatto points and weights on [0, 1], as OpenSees' Lobatto rule.
+
+    For a "UserDefined" integration that needs a section per point (a tapered
+    member). The inner points are the roots of P'_{n-1}, the weights
+    2 / (n (n - 1) P_{n-1}(x)^2) halved for the unit interval.
+    """
+    import numpy as np
+    from numpy.polynomial import legendre
+
+    n = int(n)
+    if n < 2:
+        raise ValueError("Lobatto needs at least 2 points")
+    p = legendre.Legendre.basis(n - 1)
+    inner = np.sort(p.deriv().roots().real) if n > 2 else np.array([])
+    x = np.concatenate(([-1.0], inner, [1.0]))
+    w = 2.0 / (n * (n - 1) * p(x) ** 2)
+    return [float(v) for v in (x + 1.0) / 2.0], [float(v) for v in w / 2.0]
+
+
 def local_axes(start, end, orientation):
     """(x, y, z) unit vectors of a member: x along the axis, y the orientation, z = x × y.
 

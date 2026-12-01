@@ -1,8 +1,10 @@
 """Tekton Support - mark support points on beams.
 
-Writes `beam.attributes['support_points']`. Today that is the only way the
-translator finds supports: per beam it looks for the points lying on the axis
-within the tolerance, and creates pinned support nodes there.
+Writes `beam.attributes['support_points']` - compas_timber's own channel, the
+beam's structural segments split there - and the type of each point in
+`beam.attributes['support_types']` ({"0": "pinned", ...}, by the point's
+index). A model that arrives with support_points already set needs no Support:
+the translator reads them the same way, pinned where no type is given.
 
 The tolerance is in model units, not in metres - so in a mm document 1e-4 is a
 tenth of a micrometre. Usually you want a larger value here.
@@ -170,10 +172,15 @@ else:
             distance = ((px - cx) ** 2 + (py - cy) ** 2 + (pz - cz) ** 2) ** 0.5
             if distance <= tol:
                 existing = beam.attributes.get("support_points") or []
-                # The type travels with the point, so one beam can carry a
-                # pinned and a roller support without them merging.
-                existing.append([px, py, pz, support_type])
+                # The point stays compas_timber's [x, y, z] (its segments
+                # split there); the type sits beside it in support_types,
+                # under the point's index - so one beam can carry a pinned
+                # and a roller support without them merging.
+                types = dict(beam.attributes.get("support_types") or {})
+                types[str(len(existing))] = support_type
+                existing.append([px, py, pz])
                 beam.attributes["support_points"] = existing
+                beam.attributes["support_types"] = types
                 found.append(point)
                 matched = True
                 break

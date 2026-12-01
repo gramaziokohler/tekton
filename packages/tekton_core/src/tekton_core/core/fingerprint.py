@@ -194,7 +194,10 @@ def _eccentricity(eccentricity):
 
 
 def _member(member, nodes):
-    return [
+    tapered = getattr(member, "section_end_id", None)
+    # Only a tapered member carries its end section, so the fingerprints of
+    # models without one stay as they were.
+    return ([tapered] if tapered is not None else []) + [
         _at(member.node_start, nodes),
         _at(member.node_end, nodes),
         member.section_id,

@@ -84,6 +84,37 @@ def _chain(members):
     return ordered if len(ordered) == len(members) else None
 
 
+def height_profile(beam):
+    """A tapered beam's depth along it: ``beam.attributes["height_profile"]``.
+
+    ``[[s, height], ...]``, ``s`` the distance from the centreline's start, both
+    in model units, sorted by ``s``. None for a beam of one depth.
+    """
+    profile = (getattr(beam, "attributes", {}) or {}).get("height_profile")
+    if not profile or len(profile) < 2:
+        return None
+    return sorted((float(s), float(h)) for s, h in profile)
+
+
+def along_beam(beam, point):
+    """How far along the beam's centreline ``point`` lies, from its start (model units)."""
+    line = beam.centerline
+    start, end = line.start, line.end
+    d = [end[k] - start[k] for k in range(3)]
+    length = math.sqrt(sum(c * c for c in d))
+    return sum((point[k] - start[k]) * d[k] for k in range(3)) / length if length else 0.0
+
+
+def profile_height(profile, s):
+    """The depth at ``s``, linear between the profile's samples, held beyond its ends."""
+    if s <= profile[0][0]:
+        return profile[0][1]
+    for (s0, h0), (s1, h1) in zip(profile, profile[1:]):
+        if s <= s1:
+            return h0 + (h1 - h0) * (s - s0) / (s1 - s0) if s1 > s0 else h1
+    return profile[-1][1]
+
+
 def _dimension_key(*values):
     """Round dimensions so float noise does not create duplicate entries."""
     digits = max(0, -int(round(math.log10(DIMENSION_TOLERANCE))))
@@ -270,6 +301,13 @@ class TimberToStructural:
         attributes = getattr(source, "attributes", None)
         if attributes:
             raw = attributes.get("material") or attributes.get("grade")
+        if not raw:
+            # compas_model's own: the element's material, stored in its model
+            try:
+                material = getattr(source, "material", None)
+            except Exception:  # an element outside a model has none to look up
+                material = None
+            raw = getattr(material, "name", None)
         if not raw:
             return 1
 
@@ -467,6 +505,16 @@ class TimberToStructural:
             y_vector = Vector(*segment.frame.yaxis)
 
             beam = structural_graph.beam(n1, n2)
+            section_end = None
+            profile = height_profile(beam)
+            if profile:
+                # A tapered beam: each piece its depth at both ends, read off
+                # the beam's profile where its end nodes lie along it.
+                h1, h2 = (profile_height(profile, along_beam(beam, structural_graph.node_point(n)))
+                          for n in (n1, n2))
+                section = self.sections_library.get_or_create_section(w, h1 * self.scale, shape, material_id=material_id)
+                end = self.sections_library.get_or_create_section(w, h2 * self.scale, shape, material_id=material_id)
+                section_end = end.id if end.id != section.id else None
             # A beam is split into several members at joints and supports, so
             # the identity is the beam plus which piece of it this is. The
             # piece is named by its two endpoints - geometry, not graph order,
@@ -482,6 +530,7 @@ class TimberToStructural:
                     node_start=start_id,
                     node_end=end_id,
                     section_id=section.id,
+                    section_end_id=section_end,
                     orientation_vector=y_vector,
                     release_start=release_start,
                     release_end=release_end,

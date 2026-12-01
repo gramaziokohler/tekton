@@ -17,11 +17,104 @@ A shaped roof (folds, a landscape) has no single level: 'band' takes every
 near-horizontal member within that depth below the highest. 'transfer' asks
 RFEM to carry the load as load transfer surfaces, one per field - what an
 engineer models; a field that is not planar stays member loads there.
+
+'span' makes it one-way, "x" or "y" per region: decking or a secondary
+structure that bears on two girders only. The field's load goes to the two
+girders across the span and none to the others; a region that is part of a
+field (a cell of an open bay) loads the nearer girder more (lever rule), over
+the stretch it covers. RFEM's load transfer surfaces take the same direction.
 """
 # venv: tekton-test
 # r: compas, compas_timber
 
+import os
+import sys
+
 ghenv.Component.Message = "Area Load"  # type: ignore # noqa: F821
+
+
+def _repo_candidates(explicit):
+    """Where to look for the monorepo, cheapest and most certain first.
+
+    Only `isdir` calls - never a filesystem search, this runs on every solve.
+    The document guess is what makes a definition stored inside the repo work
+    with nothing configured at all; the cache file is what makes the path
+    survive a Rhino restart. Mirrors tekton_gh.env.discover_repo_root, which
+    cannot be imported yet - finding the repo is what makes it importable.
+    """
+    yield explicit
+    yield os.environ.get("TEKTON_REPO")
+    try:
+        document = ghenv.Component.OnPingDocument()  # type: ignore # noqa: F821
+        current = os.path.dirname(document.FilePath) if document and document.FilePath else None
+        for _ in range(8):
+            if not current:
+                break
+            yield current
+            parent = os.path.dirname(current)
+            current = None if parent == current else parent
+    except Exception:
+        pass
+    try:
+        with open(os.path.join(os.path.expanduser("~"), ".tekton", "repo-root")) as handle:
+            yield handle.read()
+    except Exception:
+        pass
+    for guess in ("~/Documents/GitHub/tekton", "~/Documents/git/tekton", "~/git/tekton",
+                  "~/GitHub/tekton", "~/Developer/tekton", "~/src/tekton", "~/tekton",
+                  "~/Documents/tekton", "~/Desktop/tekton"):
+        yield guess
+
+
+def _remember_repo(root):
+    """Write the root down so the next Rhino session finds it by itself."""
+    try:
+        directory = os.path.join(os.path.expanduser("~"), ".tekton")
+        if not os.path.isdir(directory):
+            os.makedirs(directory)
+        with open(os.path.join(directory, "repo-root"), "w") as handle:
+            handle.write(root)
+    except Exception:
+        pass
+
+
+def _setup(explicit_repo=None):
+    """Make tekton_core + tekton_gh importable.
+
+    See TektonInfo when this fails. The purge is needed because Rhino may
+    already have another compas_timber loaded (the official plugin, 1.0.5),
+    which knows no `compas_timber.structural`.
+    """
+    # Installed from the Package Manager: the `# r:` header has had Rhino
+    # pip-install tekton-gh and tekton_core, there is no repo to find.
+    # A repo named explicitly (input or TEKTON_REPO) still wins - that is how
+    # a developer points released components at a checkout.
+    if not (explicit_repo and str(explicit_repo).strip()) and not os.environ.get("TEKTON_REPO"):
+        import importlib.util
+
+        if importlib.util.find_spec("tekton_core") and importlib.util.find_spec("tekton_gh"):
+            return None
+    root = None
+    for candidate in _repo_candidates(explicit_repo):
+        candidate = str(candidate).strip() if candidate else ""
+        if candidate and os.path.isdir(os.path.join(os.path.expanduser(candidate), "packages")):
+            root = os.path.expanduser(candidate)
+            break
+    if root is None:
+        raise RuntimeError(
+            "Tekton repo not found. Place one component with a 'repo' input "
+            "(TektonInfo, TektonTranslate, TektonBackend) on the canvas once - "
+            "the path then applies for the whole session. See TektonInfo."
+        )
+    # Deposit it for the components without a repo input of their own.
+    os.environ["TEKTON_REPO"] = root
+    _remember_repo(root)
+    for package in ("tekton_gh", "tekton_core"):
+        src = os.path.join(root, "packages", package, "src")
+        if src in sys.path:
+            sys.path.remove(src)
+        sys.path.insert(0, src)
+    return root
 
 
 def _warn(message):
@@ -68,24 +161,38 @@ load_case = load_case  # type: ignore # noqa: F821
 level: float  # type: ignore
 band: float  # type: ignore
 transfer: bool  # type: ignore
+span = span  # type: ignore # noqa: F821
+
 
 # --------------------- SCRIPT ---------------------
 
+
 load = None
 
+
+def _listed(value):
+    """A list input as a list (an instance placed before it was a list arrives as one item)."""
+    if value is None:
+        return []
+    return [v for v in value if v is not None] if isinstance(value, (list, tuple)) else [value]
+
+
+pressures = _listed(pressure)
+pressure = pressures or None
 if pressure is None:
     _warn("pressure is needed - in kN/m2 as a vector, (0, 0, -3) is 3 kN/m2 downward.")
 else:
-    polygons = []
-    for curve in regions or []:
-        if curve is None:
-            continue
+    # A curve that is skipped keeps its place, so the pressures and load
+    # cases stay matched to the curves they were given for.
+    polygons, kept = [], []
+    for index, curve in enumerate(_listed(regions)):
         if not curve.IsClosed:
-            _warn("A region curve is not closed and was skipped.")
+            _warn("Region {} is not closed and was skipped.".format(index))
             continue
         polygon = _polygon(curve)
         if len(polygon) >= 3:
             polygons.append(polygon)
+            kept.append(index)
 
     # Wired but empty is not "the whole level": a referenced curve that went
     # missing from the Rhino document arrives as nothing, and loading the
@@ -97,21 +204,29 @@ else:
         pressure = None
 
 if pressure is not None:
-    load = {
-        "kind": "area",
-        "regions": polygons,
-        "pressure": [pressure.X, pressure.Y, pressure.Z],
-        "load_case_id": getattr(load_case, "id", 1),
-        "level": None if level is None else float(level),
-        "band": None if band is None else float(band),
-        "transfer_surface": bool(transfer),
-        "name": getattr(load_case, "name", None),
-    }
-    print("Area load {} kN/m2, load case {}, {}".format(
-        [round(v, 3) for v in load["pressure"]], load["load_case_id"],
-        "{} region curve(s)".format(len(polygons)) if polygons else "the whole level"))
-    print("Fields are found and loaded by TektonApplyLoads, after translating.")
+    _setup()
+    from tekton_core.core.load_distribution import area_load_specs
 
-# Handed over wrapped - see _Load.
-if load is not None:
-    load = _Load(load)
+    vectors = [(v.X, v.Y, v.Z) for v in pressures]
+    cases = _listed(load_case)
+
+    def _matched(values):
+        """The values of the curves kept, by their index among the curves given."""
+        return [values[min(i, len(values) - 1)] for i in kept] if values and kept else values
+
+    try:
+        spans = [str(v) for v in _listed(span)]
+        specs = area_load_specs(polygons, _matched(vectors), _matched(cases), level, band, transfer,  # noqa: F821
+                                _matched(spans))
+    except ValueError as error:
+        _warn("{}: give a closed curve per pressure, load case or span, or one of each.".format(error))
+        specs = []
+    for spec in specs:
+        print("Area load {} kN/m2, load case {}{}, {}".format(
+            [round(v, 3) for v in spec["pressure"]], spec["load_case_id"],
+            ", one-way along " + spec["span"] if spec.get("span") else "",
+            "{} region curve(s)".format(len(spec["regions"])) if spec["regions"] else "the whole level"))
+    if specs:
+        print("Fields are found and loaded by TektonApplyLoads, after translating.")
+    # Handed over wrapped - see _Load. One load per pressure and load case.
+    load = [_Load(spec) for spec in specs] or None

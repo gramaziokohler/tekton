@@ -84,6 +84,9 @@ class StructuralMember:
     # Which timber joint produced each end condition, for traceability.
     source_joint_start: Optional[str] = None
     source_joint_end: Optional[str] = None
+    # A tapered member: the section at its end, `section_id` the one at its
+    # start, varying linearly between. None: the same section throughout.
+    section_end_id: Optional[int] = None
 
 @dataclass
 class StructuralNodeResult:
@@ -257,6 +260,9 @@ class StructuralAreaLoad:
     member_load_ids: List[int] = field(default_factory=list)
     #: Ask a backend that can to carry it as a load transfer surface (RFEM).
     transfer_surface: bool = False
+    #: A one-way span, "x" or "y" (None: both ways, the 45-degree rule): the
+    #: member loads follow it, and so does a load transfer surface's direction.
+    span: Optional[str] = None
 
 @dataclass
 class StructuralModel:

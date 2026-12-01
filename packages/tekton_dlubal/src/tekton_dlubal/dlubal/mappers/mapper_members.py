@@ -146,6 +146,11 @@ class MemberMapper:
             rotation_specification_type=0,
             rotation_angle=float(beta),
         )
+        end = getattr(member, "section_end_id", None)
+        if end is not None and end != member.section_id:
+            # Tapered: RFEM varies the section linearly from start to end.
+            kwargs["cross_section_end"] = self.numbering.section(end)
+            kwargs["cross_section_distribution_type"] = self.Core.Member.CROSS_SECTION_DISTRIBUTION_TYPE_LINEAR
 
         # Anchor the source element GUID in RFEM itself, so results and objects
         # remain traceable to the design model even across sessions.
@@ -279,8 +284,9 @@ class MemberMapper:
         desc = self.Core.Material.DESCRIPTOR.fields_by_name['material_type'].enum_type
         timber_type_id = desc.values_by_name['MATERIAL_TYPE_TIMBER'].number
 
-        # Resolve full name using library or use fallback
-        full_name = self.MATERIAL_LIBRARY.get(material.name, material.name)
+        # Resolve full name using library or use fallback. A grade RFEM's library lacks
+        # (BU-SSH40h) starts from its base grade; the importer overwrites the values.
+        full_name = self.MATERIAL_LIBRARY.get(material.library_base or material.name, material.name)
 
         kwargs = dict(no=mat_id, name=full_name, material_type=timber_type_id)
         if for_surfaces:
@@ -288,6 +294,36 @@ class MemberMapper:
             kwargs["no"] = self.surface_material_id(mat_id)
             kwargs["material_model"] = models.values_by_name['MATERIAL_MODEL_ORTHOTROPIC_2D'].number
         return self.Core.Material(**kwargs)
+
+    #: The member material's value tree (RFEM key -> neutral field, factor to RFEM's units),
+    #: for a grade written over a library one. Keys RFEM's tree lacks are reported, not set:
+    #: written without the API at hand (2026-11-30), to check on the first push.
+    MEMBER_MATERIAL_KEYS = {
+        "e": ("E0_mean", MPA_TO_N_M2),
+        "g": ("G_mean", MPA_TO_N_M2),
+        # specific weight, N/m3, with g = 10 as RFEM's own library (C24: 420 kg/m3, 4200 N/m3):
+        # RFEM shows the density as gamma / 10, so 670 x 9.81 read back as 657 (2026-12-01)
+        "gamma": ("density_mean", 10.0),
+        "rho": ("density_mean", 1.0),
+        "f_m_k": ("f_mk", MPA_TO_N_M2),
+        "f_t_0_k": ("f_t0k", MPA_TO_N_M2),
+        "f_c_0_k": ("f_c0k", MPA_TO_N_M2),
+        "f_v_k": ("f_vk", MPA_TO_N_M2),
+        "e_0_05": ("E0_k", MPA_TO_N_M2),
+        "e_90_mean": ("E90_mean", MPA_TO_N_M2),
+        "rho_k": ("density_k", 1.0),
+    }
+
+    @classmethod
+    def member_material_values(cls, material):
+        """RFEM's value-tree keys and values for a member material written over a library one."""
+        material = NeutralMaterial.resolve(material)
+        out = {}
+        for key, (field_name, factor) in cls.MEMBER_MATERIAL_KEYS.items():
+            value = getattr(material, field_name, 0.0)
+            if value:
+                out[key] = float(value) * factor
+        return out
 
     def map_section(self, section: StructuralSection):
         # In RSTAB heißt es CrossSection, in RFEM oft auch Section

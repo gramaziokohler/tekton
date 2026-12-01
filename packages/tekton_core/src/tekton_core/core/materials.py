@@ -38,6 +38,9 @@ class Material:
     # Timber grillage convention: Poisson effects are neglected in member
     # models; plate models get their coupling from the layup, not from here.
     poisson: float = 0.0
+    #: A grade no backend library knows: the library grade it is written over
+    #: (RFEM takes that one and overwrites its values, as an engineer does).
+    library_base: str = ""
 
     @classmethod
     def from_preset(cls, name, **overrides):
@@ -62,7 +65,7 @@ class Material:
         """
         if isinstance(value, cls):
             return value
-        name = str(value)
+        name = ALIASES.get(str(value), str(value))
         if name in PRESETS:
             return replace(PRESETS[name])
         borrowed = PRESETS[fallback]
@@ -106,4 +109,16 @@ PRESETS = {
     "GL28c": _glulam("GL28c", 420, 390, 12500, 10400, 300, 650, 28, 19.5, 24.0, 3.5),
     "GL30c": _glulam("GL30c", 430, 390, 13000, 10800, 300, 650, 30, 19.5, 24.5, 3.5),
     "GL32h": _glulam("GL32h", 490, 440, 14200, 11800, 300, 650, 32, 25.6, 32.0, 3.5),
+    # Beech Stabschichtholz (Table 13, qualitaetsgesichertes Stabschichtholz aus Buche, as
+    # Christoph sent it on 24 Nov). The table gives f_m,k and the design values; the other
+    # characteristic strengths are those times gamma_M = 1.5 (f_m,d 26.7 = 40 / 1.5), E0_k is
+    # not in it (5/6 of E0_mean, as glulam). RFEM: GL28h overwritten with these values.
+    "BU-SSH40h": Material(
+        name="BU-SSH40h", standard="Table 13, BU-SSH40h (beech); f_k from f_d x 1.5, E0_k assumed",
+        density_mean=670, density_k=650, E0_mean=14200, E0_k=11830, E90_mean=1100, G_mean=1100,
+        f_mk=40, f_t0k=31.5, f_c0k=42.0, f_vk=4.8, library_base="GL28h",
+    ),
 }
+
+#: Other spellings of a preset's name.
+ALIASES = {"SSH40h": "BU-SSH40h", "BU-SSH 40h": "BU-SSH40h"}

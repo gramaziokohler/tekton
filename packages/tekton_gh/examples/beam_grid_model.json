@@ -1,0 +1,800 @@
+{
+    "data": {
+        "elements": {
+            "0157f06f-6dcb-4d3b-a0a8-4bbc0c6a27d7": {
+                "data": {
+                    "category": "column",
+                    "features": [],
+                    "frame": {
+                        "data": {
+                            "point": [
+                                0.0,
+                                0.0,
+                                0.0
+                            ],
+                            "xaxis": [
+                                6.123233995736766e-17,
+                                0.0,
+                                1.0
+                            ],
+                            "yaxis": [
+                                1.2246467991473532e-16,
+                                -1.0,
+                                -7.498798913309288e-33
+                            ]
+                        },
+                        "dtype": "compas.geometry/Frame",
+                        "guid": "e7fb3326-f2bb-440d-ac14-41e9989804bb"
+                    },
+                    "height": 200.0,
+                    "length": 3000.0,
+                    "support_points": [
+                        [
+                            0.0,
+                            0.0,
+                            0.0
+                        ]
+                    ],
+                    "width": 200.0
+                },
+                "dtype": "compas_timber.elements/Beam",
+                "guid": "0157f06f-6dcb-4d3b-a0a8-4bbc0c6a27d7"
+            },
+            "1ca94daf-834f-4c08-a69b-614436365f48": {
+                "data": {
+                    "category": "girder",
+                    "features": [],
+                    "frame": {
+                        "data": {
+                            "point": [
+                                0.0,
+                                0.0,
+                                3000.0
+                            ],
+                            "xaxis": [
+                                1.0,
+                                0.0,
+                                0.0
+                            ],
+                            "yaxis": [
+                                0.0,
+                                1.0,
+                                0.0
+                            ]
+                        },
+                        "dtype": "compas.geometry/Frame",
+                        "guid": "490e9b53-f66a-4836-b89a-61ea03ac32a6"
+                    },
+                    "height": 400.0,
+                    "length": 8000.0,
+                    "width": 160.0
+                },
+                "dtype": "compas_timber.elements/Beam",
+                "guid": "1ca94daf-834f-4c08-a69b-614436365f48"
+            },
+            "216cdbf7-3ff4-4178-a8ed-a17617b3d697": {
+                "data": {
+                    "category": "column",
+                    "features": [],
+                    "frame": {
+                        "data": {
+                            "point": [
+                                8000.0,
+                                0.0,
+                                0.0
+                            ],
+                            "xaxis": [
+                                6.123233995736766e-17,
+                                0.0,
+                                1.0
+                            ],
+                            "yaxis": [
+                                1.2246467991473532e-16,
+                                -1.0,
+                                -7.498798913309288e-33
+                            ]
+                        },
+                        "dtype": "compas.geometry/Frame",
+                        "guid": "5b3a5cf2-b56e-4bab-b054-090465f3e798"
+                    },
+                    "height": 200.0,
+                    "length": 3000.0,
+                    "support_points": [
+                        [
+                            8000.0,
+                            0.0,
+                            0.0
+                        ]
+                    ],
+                    "width": 200.0
+                },
+                "dtype": "compas_timber.elements/Beam",
+                "guid": "216cdbf7-3ff4-4178-a8ed-a17617b3d697"
+            },
+            "2eb7702f-df97-46da-826f-3dbddb6d6a0a": {
+                "data": {
+                    "category": "girder",
+                    "features": [],
+                    "frame": {
+                        "data": {
+                            "point": [
+                                0.0,
+                                4000.0,
+                                3000.0
+                            ],
+                            "xaxis": [
+                                1.0,
+                                0.0,
+                                0.0
+                            ],
+                            "yaxis": [
+                                0.0,
+                                1.0,
+                                0.0
+                            ]
+                        },
+                        "dtype": "compas.geometry/Frame",
+                        "guid": "1478fe1b-60e8-4217-8d99-3a872713a142"
+                    },
+                    "height": 400.0,
+                    "length": 8000.0,
+                    "width": 160.0
+                },
+                "dtype": "compas_timber.elements/Beam",
+                "guid": "2eb7702f-df97-46da-826f-3dbddb6d6a0a"
+            },
+            "5ff0df65-2d5f-420f-ac99-fa25b2e411a1": {
+                "data": {
+                    "category": "column",
+                    "features": [],
+                    "frame": {
+                        "data": {
+                            "point": [
+                                8000.0,
+                                8000.0,
+                                0.0
+                            ],
+                            "xaxis": [
+                                6.123233995736766e-17,
+                                0.0,
+                                1.0
+                            ],
+                            "yaxis": [
+                                1.2246467991473532e-16,
+                                -1.0,
+                                -7.498798913309288e-33
+                            ]
+                        },
+                        "dtype": "compas.geometry/Frame",
+                        "guid": "869791a3-a8bf-490c-8155-0e92f8ff480f"
+                    },
+                    "height": 200.0,
+                    "length": 3000.0,
+                    "support_points": [
+                        [
+                            8000.0,
+                            8000.0,
+                            0.0
+                        ]
+                    ],
+                    "width": 200.0
+                },
+                "dtype": "compas_timber.elements/Beam",
+                "guid": "5ff0df65-2d5f-420f-ac99-fa25b2e411a1"
+            },
+            "62ed535a-e260-4968-9a84-c0b873bfb705": {
+                "data": {
+                    "category": "girder",
+                    "features": [],
+                    "frame": {
+                        "data": {
+                            "point": [
+                                0.0,
+                                8000.0,
+                                3000.0
+                            ],
+                            "xaxis": [
+                                1.0,
+                                0.0,
+                                0.0
+                            ],
+                            "yaxis": [
+                                0.0,
+                                1.0,
+                                0.0
+                            ]
+                        },
+                        "dtype": "compas.geometry/Frame",
+                        "guid": "065e6136-50f0-4b6c-beea-9c8537878413"
+                    },
+                    "height": 400.0,
+                    "length": 8000.0,
+                    "width": 160.0
+                },
+                "dtype": "compas_timber.elements/Beam",
+                "guid": "62ed535a-e260-4968-9a84-c0b873bfb705"
+            },
+            "6309654c-4a41-4208-8d74-5b396f7e2baf": {
+                "data": {
+                    "category": "girder",
+                    "features": [],
+                    "frame": {
+                        "data": {
+                            "point": [
+                                8000.0,
+                                0.0,
+                                3000.0
+                            ],
+                            "xaxis": [
+                                6.123233995736766e-17,
+                                1.0,
+                                0.0
+                            ],
+                            "yaxis": [
+                                -1.0,
+                                6.123233995736766e-17,
+                                0.0
+                            ]
+                        },
+                        "dtype": "compas.geometry/Frame",
+                        "guid": "540fad01-6cd8-4fa5-a111-ced3de228cc5"
+                    },
+                    "height": 400.0,
+                    "length": 8000.0,
+                    "width": 160.0
+                },
+                "dtype": "compas_timber.elements/Beam",
+                "guid": "6309654c-4a41-4208-8d74-5b396f7e2baf"
+            },
+            "8475d56d-a6e3-403a-806f-ca88ee8381dd": {
+                "data": {
+                    "category": "girder",
+                    "features": [],
+                    "frame": {
+                        "data": {
+                            "point": [
+                                4000.0,
+                                0.0,
+                                3000.0
+                            ],
+                            "xaxis": [
+                                6.123233995736766e-17,
+                                1.0,
+                                0.0
+                            ],
+                            "yaxis": [
+                                -1.0,
+                                6.123233995736766e-17,
+                                0.0
+                            ]
+                        },
+                        "dtype": "compas.geometry/Frame",
+                        "guid": "9bde4269-19b6-432c-8484-348cf2618ca3"
+                    },
+                    "height": 400.0,
+                    "length": 8000.0,
+                    "width": 160.0
+                },
+                "dtype": "compas_timber.elements/Beam",
+                "guid": "8475d56d-a6e3-403a-806f-ca88ee8381dd"
+            },
+            "aed62fd2-3683-4101-8b01-60a5ba8f8bf5": {
+                "data": {
+                    "category": "column",
+                    "features": [],
+                    "frame": {
+                        "data": {
+                            "point": [
+                                0.0,
+                                8000.0,
+                                0.0
+                            ],
+                            "xaxis": [
+                                6.123233995736766e-17,
+                                0.0,
+                                1.0
+                            ],
+                            "yaxis": [
+                                1.2246467991473532e-16,
+                                -1.0,
+                                -7.498798913309288e-33
+                            ]
+                        },
+                        "dtype": "compas.geometry/Frame",
+                        "guid": "0ddba4e9-036f-44e9-a8f1-780a861a3a96"
+                    },
+                    "height": 200.0,
+                    "length": 3000.0,
+                    "support_points": [
+                        [
+                            0.0,
+                            8000.0,
+                            0.0
+                        ]
+                    ],
+                    "width": 200.0
+                },
+                "dtype": "compas_timber.elements/Beam",
+                "guid": "aed62fd2-3683-4101-8b01-60a5ba8f8bf5"
+            },
+            "c538caeb-f8fb-46ac-95f0-fbb96dc85ffd": {
+                "data": {
+                    "category": "column",
+                    "features": [],
+                    "frame": {
+                        "data": {
+                            "point": [
+                                4000.0,
+                                4000.0,
+                                0.0
+                            ],
+                            "xaxis": [
+                                6.123233995736766e-17,
+                                0.0,
+                                1.0
+                            ],
+                            "yaxis": [
+                                1.2246467991473532e-16,
+                                -1.0,
+                                -7.498798913309288e-33
+                            ]
+                        },
+                        "dtype": "compas.geometry/Frame",
+                        "guid": "e571852f-b7a4-47f7-8896-f5b033968202"
+                    },
+                    "height": 200.0,
+                    "length": 3000.0,
+                    "support_points": [
+                        [
+                            4000.0,
+                            4000.0,
+                            0.0
+                        ]
+                    ],
+                    "support_types": {
+                        "0": "fixed"
+                    },
+                    "width": 200.0
+                },
+                "dtype": "compas_timber.elements/Beam",
+                "guid": "c538caeb-f8fb-46ac-95f0-fbb96dc85ffd"
+            },
+            "e96e9bef-63ca-4a32-8dbf-6741ce6cda90": {
+                "data": {
+                    "category": "girder",
+                    "features": [],
+                    "frame": {
+                        "data": {
+                            "point": [
+                                0.0,
+                                0.0,
+                                3000.0
+                            ],
+                            "xaxis": [
+                                6.123233995736766e-17,
+                                1.0,
+                                0.0
+                            ],
+                            "yaxis": [
+                                -1.0,
+                                6.123233995736766e-17,
+                                0.0
+                            ]
+                        },
+                        "dtype": "compas.geometry/Frame",
+                        "guid": "3bf26da3-db86-47d5-954d-07ef624f0925"
+                    },
+                    "height": 400.0,
+                    "length": 8000.0,
+                    "width": 160.0
+                },
+                "dtype": "compas_timber.elements/Beam",
+                "guid": "e96e9bef-63ca-4a32-8dbf-6741ce6cda90"
+            }
+        },
+        "graph": {
+            "attributes": {},
+            "default_edge_attributes": {
+                "candidates": null,
+                "contacts": null,
+                "joints": null,
+                "modifiers": null,
+                "structural_segments": null,
+                "structural_surface_lines": null
+            },
+            "default_node_attributes": {
+                "element": null,
+                "structural_segments": null,
+                "structural_surfaces": null,
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "edge": {
+                "0": {
+                    "3": {
+                        "joints": "57b9c844-651d-4d66-a5a8-a6a05b6a623c"
+                    },
+                    "4": {
+                        "joints": "94afb689-f564-4db2-8a7c-614d6cab7311"
+                    },
+                    "5": {
+                        "joints": "f3ca0ee8-9dba-428a-945c-25b2c9d89d09"
+                    }
+                },
+                "1": {
+                    "3": {
+                        "joints": "cbb75693-86db-4f27-8368-e14350e0f573"
+                    },
+                    "4": {
+                        "joints": "14dfdcd5-8c49-4384-a012-4ccd62d13bcf"
+                    },
+                    "5": {
+                        "joints": "2144ee9b-8179-4f9d-8080-2476454bd9e6"
+                    }
+                },
+                "10": {
+                    "1": {
+                        "joints": "ffe1e29d-caf8-42de-a001-b1f85a0ee073"
+                    }
+                },
+                "2": {
+                    "3": {
+                        "joints": "5260ae7d-701a-4126-aabe-33c22bceb634"
+                    },
+                    "4": {
+                        "joints": "4ebaeb1e-294c-4667-9d6b-fe2c30e221af"
+                    },
+                    "5": {
+                        "joints": "8812ec31-c276-4613-92f9-82be86def089"
+                    }
+                },
+                "3": {},
+                "4": {},
+                "5": {},
+                "6": {
+                    "0": {
+                        "joints": "8e5ad310-bfe3-4ec4-8a94-79ec3b02ec7a"
+                    }
+                },
+                "7": {
+                    "0": {
+                        "joints": "877de6d3-d962-4e9b-8d87-66ce4cde4719"
+                    }
+                },
+                "8": {
+                    "2": {
+                        "joints": "ae94575c-758b-4a37-bf00-deb60402e626"
+                    }
+                },
+                "9": {
+                    "2": {
+                        "joints": "b776eb6c-198c-4938-b61a-cc48665dcc68"
+                    }
+                }
+            },
+            "max_node": 10,
+            "node": {
+                "0": {
+                    "element": "1ca94daf-834f-4c08-a69b-614436365f48"
+                },
+                "1": {
+                    "element": "2eb7702f-df97-46da-826f-3dbddb6d6a0a"
+                },
+                "10": {
+                    "element": "c538caeb-f8fb-46ac-95f0-fbb96dc85ffd"
+                },
+                "2": {
+                    "element": "62ed535a-e260-4968-9a84-c0b873bfb705"
+                },
+                "3": {
+                    "element": "e96e9bef-63ca-4a32-8dbf-6741ce6cda90"
+                },
+                "4": {
+                    "element": "8475d56d-a6e3-403a-806f-ca88ee8381dd"
+                },
+                "5": {
+                    "element": "6309654c-4a41-4208-8d74-5b396f7e2baf"
+                },
+                "6": {
+                    "element": "0157f06f-6dcb-4d3b-a0a8-4bbc0c6a27d7"
+                },
+                "7": {
+                    "element": "216cdbf7-3ff4-4178-a8ed-a17617b3d697"
+                },
+                "8": {
+                    "element": "5ff0df65-2d5f-420f-ac99-fa25b2e411a1"
+                },
+                "9": {
+                    "element": "aed62fd2-3683-4101-8b01-60a5ba8f8bf5"
+                }
+            }
+        },
+        "joints": {
+            "14dfdcd5-8c49-4384-a012-4ccd62d13bcf": {
+                "data": {
+                    "cut_plane_bias": 0.5,
+                    "element_guids": [
+                        "2eb7702f-df97-46da-826f-3dbddb6d6a0a",
+                        "8475d56d-a6e3-403a-806f-ca88ee8381dd"
+                    ],
+                    "flip_lap_side": false,
+                    "location": null,
+                    "name": "XLapJoint",
+                    "topology": 0
+                },
+                "dtype": "compas_timber.connections/XLapJoint",
+                "guid": "14dfdcd5-8c49-4384-a012-4ccd62d13bcf"
+            },
+            "2144ee9b-8179-4f9d-8080-2476454bd9e6": {
+                "data": {
+                    "cut_plane_bias": 0.5,
+                    "element_guids": [
+                        "2eb7702f-df97-46da-826f-3dbddb6d6a0a",
+                        "6309654c-4a41-4208-8d74-5b396f7e2baf"
+                    ],
+                    "flip_lap_side": false,
+                    "location": null,
+                    "name": "XLapJoint",
+                    "topology": 0
+                },
+                "dtype": "compas_timber.connections/XLapJoint",
+                "guid": "2144ee9b-8179-4f9d-8080-2476454bd9e6"
+            },
+            "4ebaeb1e-294c-4667-9d6b-fe2c30e221af": {
+                "data": {
+                    "cut_plane_bias": 0.5,
+                    "element_guids": [
+                        "62ed535a-e260-4968-9a84-c0b873bfb705",
+                        "8475d56d-a6e3-403a-806f-ca88ee8381dd"
+                    ],
+                    "flip_lap_side": false,
+                    "location": null,
+                    "name": "XLapJoint",
+                    "topology": 0
+                },
+                "dtype": "compas_timber.connections/XLapJoint",
+                "guid": "4ebaeb1e-294c-4667-9d6b-fe2c30e221af"
+            },
+            "5260ae7d-701a-4126-aabe-33c22bceb634": {
+                "data": {
+                    "cut_plane_bias": 0.5,
+                    "element_guids": [
+                        "62ed535a-e260-4968-9a84-c0b873bfb705",
+                        "e96e9bef-63ca-4a32-8dbf-6741ce6cda90"
+                    ],
+                    "flip_lap_side": false,
+                    "location": null,
+                    "name": "XLapJoint",
+                    "topology": 0
+                },
+                "dtype": "compas_timber.connections/XLapJoint",
+                "guid": "5260ae7d-701a-4126-aabe-33c22bceb634"
+            },
+            "57b9c844-651d-4d66-a5a8-a6a05b6a623c": {
+                "data": {
+                    "cut_plane_bias": 0.5,
+                    "element_guids": [
+                        "1ca94daf-834f-4c08-a69b-614436365f48",
+                        "e96e9bef-63ca-4a32-8dbf-6741ce6cda90"
+                    ],
+                    "flip_lap_side": false,
+                    "location": null,
+                    "name": "XLapJoint",
+                    "topology": 0
+                },
+                "dtype": "compas_timber.connections/XLapJoint",
+                "guid": "57b9c844-651d-4d66-a5a8-a6a05b6a623c"
+            },
+            "877de6d3-d962-4e9b-8d87-66ce4cde4719": {
+                "data": {
+                    "butt_plane": null,
+                    "conical_tool": false,
+                    "element_guids": [
+                        "216cdbf7-3ff4-4178-a8ed-a17617b3d697",
+                        "1ca94daf-834f-4c08-a69b-614436365f48"
+                    ],
+                    "force_pocket": false,
+                    "location": null,
+                    "mill_depth": 0.0,
+                    "modify_cross": false,
+                    "name": "TButtJoint",
+                    "topology": 0
+                },
+                "dtype": "compas_timber.connections/TButtJoint",
+                "guid": "877de6d3-d962-4e9b-8d87-66ce4cde4719"
+            },
+            "8812ec31-c276-4613-92f9-82be86def089": {
+                "data": {
+                    "cut_plane_bias": 0.5,
+                    "element_guids": [
+                        "62ed535a-e260-4968-9a84-c0b873bfb705",
+                        "6309654c-4a41-4208-8d74-5b396f7e2baf"
+                    ],
+                    "flip_lap_side": false,
+                    "location": null,
+                    "name": "XLapJoint",
+                    "topology": 0
+                },
+                "dtype": "compas_timber.connections/XLapJoint",
+                "guid": "8812ec31-c276-4613-92f9-82be86def089"
+            },
+            "8e5ad310-bfe3-4ec4-8a94-79ec3b02ec7a": {
+                "data": {
+                    "butt_plane": null,
+                    "conical_tool": false,
+                    "element_guids": [
+                        "0157f06f-6dcb-4d3b-a0a8-4bbc0c6a27d7",
+                        "1ca94daf-834f-4c08-a69b-614436365f48"
+                    ],
+                    "force_pocket": false,
+                    "location": null,
+                    "mill_depth": 0.0,
+                    "modify_cross": false,
+                    "name": "TButtJoint",
+                    "topology": 0
+                },
+                "dtype": "compas_timber.connections/TButtJoint",
+                "guid": "8e5ad310-bfe3-4ec4-8a94-79ec3b02ec7a"
+            },
+            "94afb689-f564-4db2-8a7c-614d6cab7311": {
+                "data": {
+                    "cut_plane_bias": 0.5,
+                    "element_guids": [
+                        "1ca94daf-834f-4c08-a69b-614436365f48",
+                        "8475d56d-a6e3-403a-806f-ca88ee8381dd"
+                    ],
+                    "flip_lap_side": false,
+                    "location": null,
+                    "name": "XLapJoint",
+                    "topology": 0
+                },
+                "dtype": "compas_timber.connections/XLapJoint",
+                "guid": "94afb689-f564-4db2-8a7c-614d6cab7311"
+            },
+            "ae94575c-758b-4a37-bf00-deb60402e626": {
+                "data": {
+                    "butt_plane": null,
+                    "conical_tool": false,
+                    "element_guids": [
+                        "5ff0df65-2d5f-420f-ac99-fa25b2e411a1",
+                        "62ed535a-e260-4968-9a84-c0b873bfb705"
+                    ],
+                    "force_pocket": false,
+                    "location": null,
+                    "mill_depth": 0.0,
+                    "modify_cross": false,
+                    "name": "TButtJoint",
+                    "topology": 0
+                },
+                "dtype": "compas_timber.connections/TButtJoint",
+                "guid": "ae94575c-758b-4a37-bf00-deb60402e626"
+            },
+            "b776eb6c-198c-4938-b61a-cc48665dcc68": {
+                "data": {
+                    "butt_plane": null,
+                    "conical_tool": false,
+                    "element_guids": [
+                        "aed62fd2-3683-4101-8b01-60a5ba8f8bf5",
+                        "62ed535a-e260-4968-9a84-c0b873bfb705"
+                    ],
+                    "force_pocket": false,
+                    "location": null,
+                    "mill_depth": 0.0,
+                    "modify_cross": false,
+                    "name": "TButtJoint",
+                    "topology": 0
+                },
+                "dtype": "compas_timber.connections/TButtJoint",
+                "guid": "b776eb6c-198c-4938-b61a-cc48665dcc68"
+            },
+            "cbb75693-86db-4f27-8368-e14350e0f573": {
+                "data": {
+                    "cut_plane_bias": 0.5,
+                    "element_guids": [
+                        "2eb7702f-df97-46da-826f-3dbddb6d6a0a",
+                        "e96e9bef-63ca-4a32-8dbf-6741ce6cda90"
+                    ],
+                    "flip_lap_side": false,
+                    "location": null,
+                    "name": "XLapJoint",
+                    "topology": 0
+                },
+                "dtype": "compas_timber.connections/XLapJoint",
+                "guid": "cbb75693-86db-4f27-8368-e14350e0f573"
+            },
+            "f3ca0ee8-9dba-428a-945c-25b2c9d89d09": {
+                "data": {
+                    "cut_plane_bias": 0.5,
+                    "element_guids": [
+                        "1ca94daf-834f-4c08-a69b-614436365f48",
+                        "6309654c-4a41-4208-8d74-5b396f7e2baf"
+                    ],
+                    "flip_lap_side": false,
+                    "location": null,
+                    "name": "XLapJoint",
+                    "topology": 0
+                },
+                "dtype": "compas_timber.connections/XLapJoint",
+                "guid": "f3ca0ee8-9dba-428a-945c-25b2c9d89d09"
+            },
+            "ffe1e29d-caf8-42de-a001-b1f85a0ee073": {
+                "data": {
+                    "butt_plane": null,
+                    "conical_tool": false,
+                    "element_guids": [
+                        "c538caeb-f8fb-46ac-95f0-fbb96dc85ffd",
+                        "2eb7702f-df97-46da-826f-3dbddb6d6a0a"
+                    ],
+                    "force_pocket": false,
+                    "location": null,
+                    "mill_depth": 0.0,
+                    "modify_cross": false,
+                    "name": "TButtJoint",
+                    "topology": 0
+                },
+                "dtype": "compas_timber.connections/TButtJoint",
+                "guid": "ffe1e29d-caf8-42de-a001-b1f85a0ee073"
+            }
+        },
+        "materials": {},
+        "transformation": null,
+        "tree": {
+            "attributes": {},
+            "root": {
+                "children": [
+                    {
+                        "element": "1ca94daf-834f-4c08-a69b-614436365f48",
+                        "name": "ElementNode"
+                    },
+                    {
+                        "element": "2eb7702f-df97-46da-826f-3dbddb6d6a0a",
+                        "name": "ElementNode"
+                    },
+                    {
+                        "element": "62ed535a-e260-4968-9a84-c0b873bfb705",
+                        "name": "ElementNode"
+                    },
+                    {
+                        "element": "e96e9bef-63ca-4a32-8dbf-6741ce6cda90",
+                        "name": "ElementNode"
+                    },
+                    {
+                        "element": "8475d56d-a6e3-403a-806f-ca88ee8381dd",
+                        "name": "ElementNode"
+                    },
+                    {
+                        "element": "6309654c-4a41-4208-8d74-5b396f7e2baf",
+                        "name": "ElementNode"
+                    },
+                    {
+                        "element": "0157f06f-6dcb-4d3b-a0a8-4bbc0c6a27d7",
+                        "name": "ElementNode"
+                    },
+                    {
+                        "element": "216cdbf7-3ff4-4178-a8ed-a17617b3d697",
+                        "name": "ElementNode"
+                    },
+                    {
+                        "element": "5ff0df65-2d5f-420f-ac99-fa25b2e411a1",
+                        "name": "ElementNode"
+                    },
+                    {
+                        "element": "aed62fd2-3683-4101-8b01-60a5ba8f8bf5",
+                        "name": "ElementNode"
+                    },
+                    {
+                        "element": "c538caeb-f8fb-46ac-95f0-fbb96dc85ffd",
+                        "name": "ElementNode"
+                    }
+                ],
+                "name": "root"
+            }
+        }
+    },
+    "dtype": "compas_timber.model/TimberModel",
+    "guid": "37fd9ac9-c5eb-487e-adce-8faf5c1a4968",
+    "inheritance": [
+        "compas_model.models/Model"
+    ]
+}
