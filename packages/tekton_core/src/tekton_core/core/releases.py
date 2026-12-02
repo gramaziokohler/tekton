@@ -100,3 +100,6 @@ class LoadCombination:
     name: str
     factors: dict = field(default_factory=dict)
     combination_type: str = "ULS"  # "ULS", "SLS", "CHARACTERISTIC", ...
+    #: The code its factors come from: "EN" (EN 1990) or "SIA" (SIA 260). A
+    #: backend with a design add-on sets the matching timber standard.
+    design_code: str = "EN"

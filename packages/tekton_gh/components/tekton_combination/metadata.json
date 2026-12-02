@@ -93,6 +93,34 @@
                 "typeHintID": "bool",
                 "reverse": false,
                 "simplify": false
+            },
+            {
+                "name": "code",
+                "nickname": "code",
+                "description": "Design code for generated combinations: EN (EN 1990, default) or SIA (SIA 260: accompanying actions by psi_0 without gamma_Q, gamma_G favourable 0.80; categories D and F refused, unsourced). RFEM sets the matching timber standard (EN 1995 / SIA 265).",
+                "optional": true,
+                "allowTreeAccess": true,
+                "showTypeHints": true,
+                "scriptParamAccess": "item",
+                "wireDisplay": "default",
+                "sourceCount": 0,
+                "typeHintID": "str",
+                "reverse": false,
+                "simplify": false
+            },
+            {
+                "name": "altitude",
+                "nickname": "altitude",
+                "description": "SIA 260 only: the site's reference altitude h0 in m (SIA 261 Anhang D) - the snow factors depend on it (psi = 1 - 60/h0, 1 - 250/h0, 1 - 1000/h0).",
+                "optional": true,
+                "allowTreeAccess": true,
+                "showTypeHints": true,
+                "scriptParamAccess": "item",
+                "wireDisplay": "default",
+                "sourceCount": 0,
+                "typeHintID": "float",
+                "reverse": false,
+                "simplify": false
             }
         ],
         "outputParameters": [

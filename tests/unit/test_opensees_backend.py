@@ -296,3 +296,35 @@ def test_fully_fixed_model_is_refused_before_lapack_aborts():
 
     with pytest.raises(ValueError, match="Nothing to solve"):
         run_model(model)
+
+
+def test_lobatto_matches_the_rule_opensees_uses():
+    from tekton_opensees.conventions import lobatto
+
+    x, w = lobatto(5)
+    assert x[0] == 0.0 and x[-1] == 1.0
+    assert sum(w) == pytest.approx(1.0)
+    # exact for polynomials up to degree 2n - 3
+    assert sum(wi * xi ** 7 for xi, wi in zip(x, w)) == pytest.approx(1 / 8)
+
+
+def test_a_tapered_cantilever_bends_by_its_varying_depth():
+    """Depth H at the fixed end to H/2 at the tip, uniform load: tip deflection from the integral."""
+    q, L = 2.0, 4.0
+    model = beam_model(L, supports=("fixed", None))
+    model.sections.append(StructuralSection(id=2, name="R2", material_id=1, width=B, height=H / 2))
+    model.members[0].section_end_id = 2
+    model.member_loads = [StructuralMemberLoad(id=1, member_id=1, load_case_id=1, force=Vector(0, 0, -q))]
+
+    run_model(model)
+
+    e = E_C24 * 1000.0
+    n = 20000
+    tip = 0.0
+    for k in range(n):  # xi from the tip; the depth grows from H/2 there to H at the support
+        xi = (k + 0.5) * L / n
+        h = H / 2 + (H - H / 2) * xi / L
+        tip += q * xi ** 3 / 2 / (e * B * h ** 3 / 12) * L / n
+    assert abs(model.results[1].node_results[2].displacement.z) == pytest.approx(tip, rel=1e-2)
+    # self-weight from the mean section
+    assert model.results is not None

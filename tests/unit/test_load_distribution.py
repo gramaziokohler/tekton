@@ -253,3 +253,116 @@ def test_a_reversed_piece_is_measured_from_its_own_start():
     pieces = dict((i, (a, b)) for i, a, b in split_range(element_ranges(model, beam), 0.5, 0.75))
 
     assert pieces[beam[1]] == (pytest.approx(0.5), 1.0)
+
+
+# ---- the Area Load component's descriptions: a pressure and a case per region ----
+
+from types import SimpleNamespace  # noqa: E402
+
+from tekton_core.core.load_distribution import area_load_specs  # noqa: E402
+
+SQUARE = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]
+OTHER = [[2, 0, 0], [3, 0, 0], [3, 1, 0], [2, 1, 0]]
+INNER = [[0.2, 0.2, 0], [0.8, 0.2, 0], [0.8, 0.8, 0], [0.2, 0.8, 0]]
+
+
+def test_one_pressure_one_case_stays_one_load():
+    case = SimpleNamespace(id=3, name="snow")
+    specs = area_load_specs([SQUARE, INNER], [(0, 0, -2)], [case])
+    assert len(specs) == 1  # the outline and the inner curve stay a ring
+    assert specs[0]["regions"] == [SQUARE, INNER]
+    assert specs[0]["pressure"] == [0.0, 0.0, -2.0]
+    assert specs[0]["load_case_id"] == 3 and specs[0]["name"] == "snow"
+
+
+def test_a_pressure_per_region():
+    specs = area_load_specs([SQUARE, OTHER], [(0, 0, -2), (0, 0, -5)], [])
+    assert [s["pressure"][2] for s in specs] == [-2.0, -5.0]
+    assert [s["regions"] for s in specs] == [[SQUARE], [OTHER]]
+    assert {s["load_case_id"] for s in specs} == {1}
+
+
+def test_a_load_case_per_region_is_pattern_loading():
+    a, b = SimpleNamespace(id=10, name="pond 0"), SimpleNamespace(id=11, name="pond 1")
+    specs = area_load_specs([SQUARE, OTHER, INNER], [(0, 0, -3)], [a, b])  # the last case repeats
+    assert [(s["load_case_id"], len(s["regions"])) for s in specs] == [(10, 1), (11, 2)]
+
+
+def test_values_per_region_need_regions():
+    assert area_load_specs([], [(0, 0, -1)], [])[0]["regions"] == []  # the whole level
+    with pytest.raises(ValueError):
+        area_load_specs([], [(0, 0, -1), (0, 0, -2)], [])
+    with pytest.raises(ValueError):
+        area_load_specs([SQUARE], [], [])
+
+
+def _bay():
+    """A 2 x 2 open bay: its x-sides each two members (a girder meets them half way)."""
+    points = [(0, 0), (2, 0), (2, 1), (2, 2), (0, 2), (0, 1)]
+    edges = [("bottom", (0, 0), (2, 0)), ("right-low", (2, 0), (2, 1)), ("right-high", (2, 1), (2, 2)),
+             ("top", (2, 2), (0, 2)), ("left-high", (0, 2), (0, 1)), ("left-low", (0, 1), (0, 0))]
+    return {"points": points, "edges": edges}
+
+
+def test_one_way_puts_the_load_on_the_two_sides_across_the_span():
+    from tekton_core.core.load_distribution import one_way_widths
+
+    widths, area = one_way_widths(_bay(), "x")
+    by = dict(zip([e[0] for e in _bay()["edges"]], widths))
+    assert area == pytest.approx(4.0)
+    assert by["bottom"] == by["top"] == 0.0
+    assert all(by[k] == pytest.approx(1.0) for k in ("left-low", "left-high", "right-low", "right-high"))
+    widths, _ = one_way_widths(_bay(), "y")
+    by = dict(zip([e[0] for e in _bay()["edges"]], widths))
+    assert by["bottom"] == by["top"] == pytest.approx(1.0) and by["left-low"] == 0.0
+
+
+def test_a_cell_of_an_open_bay_loads_the_nearer_side_more():
+    from tekton_core.core.load_distribution import one_way_widths
+
+    widths, area = one_way_widths(_bay(), "x", pieces=[(0, 0, 1, 1)])
+    by = dict(zip([e[0] for e in _bay()["edges"]], widths))
+    assert area == pytest.approx(1.0)
+    assert by["left-low"] == pytest.approx(0.75) and by["right-low"] == pytest.approx(0.25)
+    assert by["left-high"] == by["right-high"] == by["bottom"] == 0.0  # only the stretch it covers
+
+
+def test_a_span_per_region_makes_its_own_load():
+    specs = area_load_specs([[(0, 0, 0)]] * 2, [(0, 0, -1)], [None], spans=["x", "y"])
+    assert [s["span"] for s in specs] == ["x", "y"]
+    with pytest.raises(ValueError):
+        area_load_specs([[(0, 0, 0)]], [(0, 0, -1)], [None], spans=["z"])
+
+
+def test_a_line_load_lands_on_the_beams_along_it_not_the_legs():
+    from compas.geometry import Point
+
+    from tekton_core.core.load_distribution import apply_line_load, line_load_specs
+    from tekton_core.core.model import StructuralMember, StructuralModel, StructuralNode
+
+    model = StructuralModel()
+    model.nodes = [StructuralNode(id=1, point=Point(0, 0, 3)), StructuralNode(id=2, point=Point(4, 0, 3)),
+                   StructuralNode(id=3, point=Point(8, 0, 3)), StructuralNode(id=4, point=Point(2, 0, 0))]
+    model.members = [StructuralMember(id=1, node_start=1, node_end=2, section_id=1),
+                     StructuralMember(id=2, node_start=2, node_end=3, section_id=1),
+                     StructuralMember(id=3, node_start=4, node_end=1, section_id=1)]  # a leg, in the line's plane
+    (spec,) = line_load_specs([[(0, 0.05, 3), (6, 0.05, 3)]], [(0, 0, -3)], [None])
+    info = apply_line_load(model, spec)
+    loads = {l.member_id: l.force.z for l in model.member_loads}
+    assert loads == {1: pytest.approx(-3.0), 2: pytest.approx(-1.5)}  # the second half covered: scaled
+    assert info["total"] == pytest.approx(18.0) and info["partial"] == 1
+
+
+def test_a_one_way_field_puts_no_load_on_the_girders_along_the_span():
+    from compas.geometry import Point
+
+    from tekton_core.core.load_distribution import apply_area_load
+    from tekton_core.core.model import StructuralMember, StructuralModel, StructuralNode
+
+    model = StructuralModel()
+    corners = [(0, 0), (4, 0), (4, 3), (0, 3)]
+    model.nodes = [StructuralNode(id=i + 1, point=Point(x, y, 0)) for i, (x, y) in enumerate(corners)]
+    model.members = [StructuralMember(id=i + 1, node_start=i + 1, node_end=(i + 1) % 4 + 1, section_id=1) for i in range(4)]
+    apply_area_load(model, {"pressure": (0, 0, -1), "load_case_id": 1, "span": "x"})
+    loaded = {l.member_id for l in model.member_loads}
+    assert loaded == {2, 4}  # the two sides across x; none on 1 and 3, not even a zero

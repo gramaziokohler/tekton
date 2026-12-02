@@ -22,6 +22,20 @@ objects, because every run re-pushes the structure but not the base data.
 from dlubal.api import common
 
 
+#: The timber design standard per design code (load_catalogue.CODES), every spelling dlubal.api used.
+TIMBER_STANDARDS = {
+    "EN": ("TIMBER_DESIGN_STANDARD_NATIONAL_ANNEX_AND_EDITION_EN_1995_CEN_2014_05_STANDARD",
+           "TIMBER_DESIGN_NATIONAL_ANNEX_AND_EDITION_EN_1995_CEN_2014_05_STANDARD"),
+    "SIA": ("TIMBER_DESIGN_NATIONAL_ANNEX_AND_EDITION_SIA_265_2021_05_STANDARD",
+            "TIMBER_DESIGN_STANDARD_NATIONAL_ANNEX_AND_EDITION_SIA_265_2021_05_STANDARD"),
+}
+#: RFEM's combination wizard, for a code other than its default (EN 1990).
+COMBINATION_STANDARDS = {
+    "SIA": ("COMBINATION_WIZARD_NATIONAL_ANNEX_AND_EDITION_SIA_260_TIMBER_SIA_260_2013_08_STANDARD",
+            "COMBINATION_WIZARD_STANDARD_NATIONAL_ANNEX_AND_EDITION_SIA_260_TIMBER_SIA_260_2013_08_STANDARD"),
+}
+
+
 def _enum_value(enum, *names):
     """The first of ``names`` the enum knows (dlubal.api renames values between releases)."""
     for name in names:
@@ -74,11 +88,16 @@ def setup_timber_design(conn, structural_model, service_class=1, stability=False
     base = app.get_base_data()
     base.addons.timber_design_active = True
     base.addons.combination_wizard_and_classification_active = True
-    base.standards.timber_design_standard = _enum_value(
-        BaseData.Standards.TimberDesignStandard,
-        # dlubal.api 2.13 / 2.16 spell the same standard differently
-        "TIMBER_DESIGN_STANDARD_NATIONAL_ANNEX_AND_EDITION_EN_1995_CEN_2014_05_STANDARD",
-        "TIMBER_DESIGN_NATIONAL_ANNEX_AND_EDITION_EN_1995_CEN_2014_05_STANDARD")
+    from tekton_core.core.load_catalogue import model_design_code
+
+    code = model_design_code(structural_model)
+    report["design_code"] = code
+    # dlubal.api 2.13 / 2.16 spell the same standard differently
+    standards = TIMBER_STANDARDS[code]
+    base.standards.timber_design_standard = _enum_value(BaseData.Standards.TimberDesignStandard, *standards)
+    if code == "SIA":
+        base.standards.combination_wizard_standard = _enum_value(
+            BaseData.Standards.CombinationWizardStandard, *COMBINATION_STANDARDS[code])
     base.combinations_settings.combination_wizard_active = not bool(getattr(structural_model, "load_combinations", None))
     base.combinations_settings.result_combinations_active = False
     app.set_base_data(base_data=base)
@@ -99,10 +118,13 @@ def setup_timber_design(conn, structural_model, service_class=1, stability=False
     report["uls_configuration"] = create_or_update(app, UlsConfiguration(no=1, name="ULS", assigned_to_all_members=True))
     # The stability switch lives in the EC5 settings tree, which only exists
     # once RFEM has made the object - so read it back and update.
-    existing = app.get_object(UlsConfiguration(no=1))
-    tree = existing.settings_ec5
-    common.tree_table.set_values_by_key(tree=tree, key="perform_stability_analysis", values=[bool(stability)])
-    app.update_object(UlsConfiguration(no=1, settings_ec5=tree))
+    if code == "EN":
+        existing = app.get_object(UlsConfiguration(no=1))
+        tree = existing.settings_ec5
+        common.tree_table.set_values_by_key(tree=tree, key="perform_stability_analysis", values=[bool(stability)])
+        app.update_object(UlsConfiguration(no=1, settings_ec5=tree))
+    else:  # SIA 265 keeps its settings in a tree of its own, not written yet (untested without the API)
+        report["stability"] = "RFEM default (SIA 265 settings not set by Tekton)"
 
     # 3. + 4. combinations. Authored ones (WP3) arrived with the push, in
     # their own design situations (mapper_loads.DESIGN_SITUATIONS, ULS = 1);

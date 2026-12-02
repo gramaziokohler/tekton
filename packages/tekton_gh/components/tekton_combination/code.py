@@ -1,8 +1,9 @@
 """Tekton Load Combination - load combination.
 
-Combines load cases with partial safety factors. Manual work today; later an
-EC0 generator (permanent/variable, psi factors) would be the real convenience
-win.
+Combines load cases with partial safety factors, by hand or generated
+('generate'): every variable action leads once, the others by psi_0. The
+factors follow 'code': EN 1990 (default) or SIA 260. The code travels with the
+combinations, and RFEM sets the matching timber standard (EN 1995 / SIA 265).
 """
 # venv: tekton-test
 # r: compas, compas_timber
@@ -111,8 +112,21 @@ factors = factors  # type: ignore # noqa: F821
 combination_type: str  # type: ignore
 generate: bool  # type: ignore
 favourable: bool  # type: ignore
+code: str  # type: ignore
+altitude: float  # type: ignore
 
 # --------------------- SCRIPT ---------------------
+
+# Drop-down on 'code' the moment the component lands on the canvas.
+try:
+    _setup()
+    from tekton_gh.rhino_io import attach_value_list
+
+    from tekton_core.core.load_catalogue import code_names
+
+    attach_value_list(ghenv, code_names(), param_index=6, nickname="Code")  # type: ignore # noqa: F821
+except Exception:
+    pass
 
 combination = []
 report = []
@@ -128,16 +142,30 @@ elif generate:
     from tekton_core.core.load_catalogue import generate_combinations
     from tekton_core.core.load_catalogue import to_load_combinations
 
-    _generated = generate_combinations(list(load_cases), favourable_permanent=bool(favourable))
-    combination = to_load_combinations(_generated)
-    report = describe(_generated)
-    if not combination:
+    from tekton_core.core.load_catalogue import design_code
+
+    try:
+        _code = design_code(code)
+    except ValueError as error:
+        _warn("{} - EN used.".format(error))
+        _code = design_code("EN")
+    try:
+        _generated = generate_combinations(list(load_cases), favourable_permanent=bool(favourable), code=_code.key,
+                                           altitude=altitude)
+    except ValueError as error:
+        _warn(str(error))
+        _generated = None
+    combination = to_load_combinations(_generated or [])
+    report = describe(_generated or [])
+    if _generated is not None and not combination:
         _warn("Nothing generated - the load cases carry no action categories.")
     for _line in report:
         print(_line)
     print("")
-    print("EN 1990 recommended values - NOT verified by an engineer, and not a")
-    print("national annex. Use for orientation during design, not verification.")
+    print("{} - NOT verified by an engineer. Use for orientation during design,".format(_code.name))
+    print("not verification.")
+    if _code.note:
+        _warn(_code.note)
 elif not factors:
     _warn("Give factors, or switch 'generate' on to build the EN 1990 combinations.")
 elif len(load_cases) != len(factors):

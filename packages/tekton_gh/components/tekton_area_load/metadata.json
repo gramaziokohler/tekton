@@ -3,7 +3,7 @@
     "nickname": "TALoad",
     "category": "Tekton",
     "subcategory": "1 | Author",
-    "description": "Pressure on a beam grid, in kN/m2 - for roofs and floors framed with beams and no plates. The fields between the horizontal members of one level take the pressure; TektonApplyLoads hands each field's load to the members around it (45-degree rule for rectangles, centroid rule otherwise). Regions are closed curves tested in plan, even-odd: outline plus inner curve is the ring between. On plates use Surface Load. On a shaped (folded) roof give 'band'; 'transfer' makes RFEM carry the load as load transfer surfaces.",
+    "description": "Pressure on a beam grid, in kN/m2 - for roofs and floors framed with beams and no plates. The fields between the horizontal members of one level take the pressure; TektonApplyLoads hands each field's load to the members around it (45-degree rule for rectangles, centroid rule otherwise). Regions are closed curves tested in plan, even-odd: outline plus inner curve is the ring between. On plates use Surface Load. On a shaped (folded) roof give 'band'; 'transfer' makes RFEM carry the load as load transfer surfaces. A pressure and a load case per region: loads computed elsewhere, zone by zone, and pattern loading (a load case per group).",
     "exposure": 16,
     "instanceGuid": "7ec70000-0000-0000-0000-000000000030",
     "ghpython": {
@@ -27,11 +27,11 @@
             {
                 "name": "pressure",
                 "nickname": "pressure",
-                "description": "Area load [kN/m2]. Negative z is downward.",
+                "description": "Area load [kN/m2], one per region (a shorter list repeats its last). Negative z is downward.",
                 "optional": false,
                 "allowTreeAccess": true,
                 "showTypeHints": true,
-                "scriptParamAccess": "item",
+                "scriptParamAccess": "list",
                 "wireDisplay": "default",
                 "sourceCount": 0,
                 "typeHintID": "vector",
@@ -41,11 +41,11 @@
             {
                 "name": "load_case",
                 "nickname": "load_case",
-                "description": "Load case from TektonLoadCase.",
+                "description": "Load case from TektonLoadCase, one per region (a shorter list repeats its last). Pattern loading: a load case per group of regions.",
                 "optional": true,
                 "allowTreeAccess": true,
                 "showTypeHints": true,
-                "scriptParamAccess": "item",
+                "scriptParamAccess": "list",
                 "wireDisplay": "default",
                 "sourceCount": 0,
                 "typeHintID": "ghdoc",
@@ -93,13 +93,27 @@
                 "typeHintID": "bool",
                 "reverse": false,
                 "simplify": false
+            },
+            {
+                "name": "span",
+                "nickname": "span",
+                "description": "One-way span per region (a shorter list repeats its last): x or y - decking or a secondary structure bearing on the two girders across it, each region (a cell of an open bay) by the lever rule. Empty = both ways (45-degree rule).",
+                "optional": true,
+                "allowTreeAccess": true,
+                "showTypeHints": true,
+                "scriptParamAccess": "list",
+                "wireDisplay": "default",
+                "sourceCount": 0,
+                "typeHintID": "str",
+                "reverse": false,
+                "simplify": false
             }
         ],
         "outputParameters": [
             {
                 "name": "load",
                 "nickname": "load",
-                "description": "Area load for TektonApplyLoads",
+                "description": "Area loads for TektonApplyLoads, one per pressure and load case",
                 "optional": false,
                 "sourceCount": 0,
                 "graft": false

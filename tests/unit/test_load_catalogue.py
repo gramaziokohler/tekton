@@ -178,3 +178,55 @@ def test_description_names_the_clause_and_the_terms():
 def test_every_combination_records_the_expression_it_came_from():
     for combination in generate_combinations(cases(("G", "PERMANENT"), ("Imposed", "A"))):
         assert combination.expression.startswith("EN 1990")
+
+
+def _cases():
+    from types import SimpleNamespace
+
+    return [SimpleNamespace(id=1, name="G", action_category="PERMANENT"),
+            SimpleNamespace(id=2, name="Q", action_category="A"),
+            SimpleNamespace(id=3, name="S", action_category="SNOW")]
+
+
+def test_sia_takes_its_accompanying_actions_without_gamma_q():
+    """The SOFiSTiK example: 1.35 G + 1.5 Q_B + 0.94 S, snow at h0 = 1050 m (psi_0 = 1 - 60/1050)."""
+    en = {c.name: c for c in generate_combinations(_cases(), include_sls=False)}
+    sia = {c.name: c for c in generate_combinations(_cases(), include_sls=False, code="SIA", altitude=1050)}
+    lead = "ULS - Q leading"
+    assert en[lead].factors[3] == pytest.approx(1.5 * 0.5)  # EN: gamma_Q psi_0, snow below 1000 m
+    assert sia[lead].factors == {1: pytest.approx(1.35), 2: pytest.approx(1.5), 3: pytest.approx(1 - 60 / 1050)}
+    assert sia["ULS - S leading"].factors[2] == pytest.approx(0.7)  # Kat. A accompanying: psi_0, no gamma_Q
+    assert sia[lead].expression.startswith("SIA 260") and sia[lead].design_code == "SIA"
+    low = generate_combinations(_cases(), include_sls=False, favourable_permanent=True, code="SIA", altitude=1050)
+    assert low[0].factors[1] == pytest.approx(0.8)
+
+
+def test_sia_refuses_what_it_has_no_factors_for():
+    from types import SimpleNamespace
+
+    with pytest.raises(ValueError, match="altitude"):
+        generate_combinations(_cases(), code="SIA")  # snow without h0
+    shop = [SimpleNamespace(id=1, name="G", action_category="PERMANENT"),
+            SimpleNamespace(id=2, name="Q", action_category="D")]
+    with pytest.raises(ValueError, match="category D"):
+        generate_combinations(shop, code="SIA")
+    low = generate_combinations(_cases(), code="SIA", altitude=500)
+    quasi = next(c for c in low if c.combination_type == "SLS_QUASI_PERMANENT")
+    assert 3 not in quasi.factors  # psi_2 = 1 - 1000/500 < 0: 0
+
+
+def test_the_code_travels_with_the_combinations():
+    from types import SimpleNamespace
+
+    from tekton_core.core.load_catalogue import design_code, model_design_code, to_load_combinations
+
+    combos = to_load_combinations(generate_combinations(_cases(), code="SIA", altitude=1050))
+    assert {c.design_code for c in combos} == {"SIA"}
+    assert model_design_code(SimpleNamespace(load_combinations=combos)) == "SIA"
+    assert model_design_code(SimpleNamespace(load_combinations=[])) == "EN"
+    combos[0].design_code = "EN"
+    with pytest.raises(ValueError):
+        model_design_code(SimpleNamespace(load_combinations=combos))
+    assert design_code("SIA - SIA 260:2013").key == "SIA"
+    with pytest.raises(ValueError):
+        design_code("ACI")

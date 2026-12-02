@@ -235,6 +235,13 @@ else:
             applied_areas += 1
             next_member_id = max([m.id for m in structural.member_loads] or [0]) + 1
 
+        elif load.get("kind") == "line":
+            from tekton_core.core.load_distribution import apply_line_load
+
+            info = apply_line_load(structural, load, to_meters=to_meters, report=report)
+            applied_members += info["members"]
+            next_member_id = max([m.id for m in structural.member_loads] or [0]) + 1
+
         elif load.get("kind") == "surface":
             from compas.geometry import Vector
 

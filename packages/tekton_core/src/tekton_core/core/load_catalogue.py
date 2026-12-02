@@ -45,6 +45,108 @@ XI_REDUCTION = 0.85
 
 
 @dataclass(frozen=True)
+class DesignCode:
+    """The factors one code fixes for the combinations: partial factors, psi overrides.
+
+    ``psi`` overrides a category's (psi_0, psi_1, psi_2) where the code differs
+    from the EN 1990 table above; ``only`` (when set) are the categories the code
+    has sourced values for - any other is refused, not borrowed from EN.
+    ``accompanying_gamma``: EN 1990 6.10 factors an accompanying action by
+    gamma_Q * psi_0, SIA 260 (16) by psi_0 alone.
+    """
+
+    key: str
+    name: str
+    gamma_g: float = GAMMA_G_UNFAVOURABLE
+    gamma_g_favourable: float = GAMMA_G_FAVOURABLE
+    gamma_q: float = GAMMA_Q_UNFAVOURABLE
+    accompanying_gamma: bool = True
+    uls: str = "EN 1990 6.10"
+    sls_characteristic: str = "EN 1990 6.14b"
+    sls_quasi_permanent: str = "EN 1990 6.16b"
+    psi: dict = field(default_factory=dict)
+    only: tuple = ()
+    note: str = ""
+
+    def factors(self, key, altitude=None):
+        """(psi_0, psi_1, psi_2) of an action category under this code.
+
+        SIA 260's snow depends on the site's reference altitude h0 (m, SIA 261
+        Anhang D): ``altitude``; without it a snow case is refused.
+        """
+        c = category(key)
+        if self.only and c.key not in self.only:
+            raise ValueError("{}: no sourced factors for category {} ({}) - use one of {}".format(
+                self.name, c.key, c.name, ", ".join(self.only)))
+        if self.key == "SIA" and c.key in ("SNOW", "SNOW_HIGH"):
+            if not altitude:
+                raise ValueError("SIA 260: snow needs the site's reference altitude h0 (SIA 261 Anhang D)")
+            h = float(altitude)
+            return tuple(max(0.0, 1.0 - k / h) for k in (60.0, 250.0, 1000.0))
+        return self.psi.get(c.key, (c.psi_0, c.psi_1, c.psi_2))
+
+
+#: The codes the combinations can follow. Christoph (24 Nov) left EN or SIA open.
+#:
+#: SIA 260:2013 - not read from the standard itself (licensed); from two sources
+#: that agree, 2026-11-30:
+#: * SOFiSTiK, "Normenbeispiel Ueberlagerung nach SIA 260" (11/2009): gamma_G 1.35
+#:   / 0.80, gamma_Q 1.50; an accompanying imposed load (Kat. B) at psi_0 = 0.70,
+#:   no gamma_Q (1.35 G + 1.5 Q_B + 0.94 S); snow psi = 1 - 60/h, 1 - 250/h,
+#:   1 - 1000/h (Anhang A, Tabelle 2);
+#: * the SIA 260:2013 combination tool github.com/josija-nydegger (PR 5, Nov
+#:   2026): Tabelle 1 Typ 2 the same factors; Gl. (16) with accompanying actions
+#:   psi_0 * Qk "ohne gammaQ" (4.4.3.4); Tabelle 2: A, B, G 0.7/0.5/0.3, C
+#:   0.7/0.7/0.6, E 1.0/0.9/0.8, H 0/0/0, wind 0.6/0.5/0, temperature 0.6/0.5/0;
+#:   snow clamped at 0; serviceability as EN (rare G + Qk1 + psi_0 Qk2,
+#:   quasi-permanent G + psi_2 Qk).
+#: Categories D and F are in neither source: refused under SIA until checked.
+CODES = {
+    "EN": DesignCode("EN", "EN 1990 (recommended values)"),
+    "SIA": DesignCode(
+        "SIA", "SIA 260:2013",
+        gamma_g_favourable=0.80,
+        accompanying_gamma=False,
+        uls="SIA 260 (16)", sls_characteristic="SIA 260 rare", sls_quasi_permanent="SIA 260 quasi-permanent",
+        psi={
+            "A": (0.7, 0.5, 0.3),
+            "B": (0.7, 0.5, 0.3),
+            "C": (0.7, 0.7, 0.6),
+            "E": (1.0, 0.9, 0.8),
+            "G": (0.7, 0.5, 0.3),
+            "H": (0.0, 0.0, 0.0),
+            "WIND": (0.6, 0.5, 0.0),
+            "THERMAL": (0.6, 0.5, 0.0),
+        },
+        only=("PERMANENT", "A", "B", "C", "E", "G", "H", "SNOW", "SNOW_HIGH", "WIND", "THERMAL"),
+        note="From two secondary sources that agree (SOFiSTiK example, SIA 260:2013 tool), not the standard itself.",
+    ),
+}
+
+
+def design_code(key):
+    """A code by its key ("EN", "SIA", or a drop-down entry like "SIA - SIA 260:2013")."""
+    k = str(key or "EN").split(" - ")[0].strip().upper()
+    if k not in CODES:
+        raise ValueError("design code is one of {}, not {!r}".format(", ".join(CODES), key))
+    return CODES[k]
+
+
+def model_design_code(model):
+    """The code a model's combinations follow ("EN" when it has none or they say nothing).
+    Mixed codes are refused: one model is checked against one standard."""
+    codes = {str(getattr(c, "design_code", "EN") or "EN").upper() for c in getattr(model, "load_combinations", None) or []}
+    if len(codes) > 1:
+        raise ValueError("the combinations follow different codes: {}".format(", ".join(sorted(codes))))
+    return codes.pop() if codes else "EN"
+
+
+def code_names():
+    """Drop-down entries for the design code."""
+    return ["{} - {}".format(k, c.name) for k, c in CODES.items()]
+
+
+@dataclass(frozen=True)
 class ActionCategory:
     """One action category with the factors EN 1990 assigns to it.
 
@@ -170,6 +272,7 @@ class GeneratedCombination:
     leading_case: int = None
     expression: str = ""             # "EN 1990 6.10", for the report
     description: str = ""
+    design_code: str = "EN"
 
 
 def _variable_cases(load_cases):
@@ -180,8 +283,8 @@ def _permanent_cases(load_cases):
     return [case for case in load_cases if category(getattr(case, "action_category", "")).permanent]
 
 
-def generate_combinations(load_cases, include_sls=True, favourable_permanent=False):
-    """Generate the EN 1990 combinations for these load cases.
+def generate_combinations(load_cases, include_sls=True, favourable_permanent=False, code="EN", altitude=None):
+    """Generate the EN 1990 (or SIA 260) combinations for these load cases.
 
     ULS per 6.10: every variable action leads once, the rest enter with
     psi_0. With no variable action at all, the permanent-only combination is
@@ -198,6 +301,12 @@ def generate_combinations(load_cases, include_sls=True, favourable_permanent=Fal
     favourable_permanent : bool
         Use gamma_G = 1.0 for the permanent actions. Relevant for uplift,
         where self-weight helps and must not be inflated.
+    code : str
+        "EN" or "SIA" (:data:`CODES`): the partial and psi factors. The rules
+        are the same in both - every variable action leads once; an accompanying
+        action takes gamma_Q * psi_0 under EN, psi_0 alone under SIA 260.
+    altitude : float, optional
+        The site's reference altitude h0 (m): SIA 260's snow factors.
 
     Returns
     -------
@@ -205,7 +314,11 @@ def generate_combinations(load_cases, include_sls=True, favourable_permanent=Fal
     """
     permanent = _permanent_cases(load_cases)
     variable = _variable_cases(load_cases)
-    gamma_g = GAMMA_G_FAVOURABLE if favourable_permanent else GAMMA_G_UNFAVOURABLE
+    code = design_code(code)
+    for case in variable:  # every category the code has factors for, the leading ones too
+        code.factors(case.action_category, altitude)
+    gamma_g = code.gamma_g_favourable if favourable_permanent else code.gamma_g
+    gamma_q = code.gamma_q
 
     out = []
 
@@ -215,29 +328,31 @@ def generate_combinations(load_cases, include_sls=True, favourable_permanent=Fal
                 name="ULS - permanent only",
                 combination_type="ULS",
                 factors={case.id: gamma_g for case in permanent},
-                expression="EN 1990 6.10",
+                expression=code.uls,
                 description="No variable action in the model.",
             ))
     else:
         for leading in variable:
             factors = {case.id: gamma_g for case in permanent}
-            factors[leading.id] = GAMMA_Q_UNFAVOURABLE
+            factors[leading.id] = gamma_q
             for other in variable:
                 if other.id == leading.id:
                     continue
-                psi_0 = category(other.action_category).psi_0
+                psi_0 = code.factors(other.action_category, altitude)[0]
                 if psi_0:
-                    factors[other.id] = GAMMA_Q_UNFAVOURABLE * psi_0
+                    factors[other.id] = (gamma_q if code.accompanying_gamma else 1.0) * psi_0
             out.append(GeneratedCombination(
                 name="ULS - {} leading".format(leading.name or "case {}".format(leading.id)),
                 combination_type="ULS",
                 factors=factors,
                 leading_case=leading.id,
-                expression="EN 1990 6.10",
-                description="gamma_G {:.2f}, gamma_Q {:.2f}, others by psi_0.".format(
-                    gamma_g, GAMMA_Q_UNFAVOURABLE),
+                expression=code.uls,
+                description="gamma_G {:.2f}, gamma_Q {:.2f}, others by {}psi_0.".format(
+                    gamma_g, gamma_q, "gamma_Q " if code.accompanying_gamma else ""),
             ))
 
+    for item in out:
+        item.design_code = code.key
     if not include_sls:
         return out
 
@@ -249,7 +364,7 @@ def generate_combinations(load_cases, include_sls=True, favourable_permanent=Fal
                 for other in variable:
                     if other.id == leading.id:
                         continue
-                    psi_0 = category(other.action_category).psi_0
+                    psi_0 = code.factors(other.action_category, altitude)[0]
                     if psi_0:
                         factors[other.id] = psi_0
             out.append(GeneratedCombination(
@@ -259,23 +374,25 @@ def generate_combinations(load_cases, include_sls=True, favourable_permanent=Fal
                 combination_type="SLS_CHARACTERISTIC",
                 factors=factors,
                 leading_case=None if leading is None else leading.id,
-                expression="EN 1990 6.14b",
+                expression=code.sls_characteristic,
                 description="Unfactored; for deflection limits.",
             ))
 
         quasi = {case.id: 1.0 for case in permanent}
         for case in variable:
-            psi_2 = category(case.action_category).psi_2
+            psi_2 = code.factors(case.action_category, altitude)[2]
             if psi_2:
                 quasi[case.id] = psi_2
         out.append(GeneratedCombination(
             name="SLS quasi-permanent",
             combination_type="SLS_QUASI_PERMANENT",
             factors=quasi,
-            expression="EN 1990 6.16b",
+            expression=code.sls_quasi_permanent,
             description="psi_2 values; the basis for creep (k_def).",
         ))
 
+    for item in out:
+        item.design_code = code.key
     return out
 
 
@@ -290,6 +407,7 @@ def to_load_combinations(generated, start_id=1):
             name=item.name,
             factors=dict(item.factors),
             combination_type=item.combination_type,
+            design_code=item.design_code,
         ))
     return out
 

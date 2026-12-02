@@ -106,6 +106,9 @@ def _check_references(model, node_ids, section_ids, thickness_ids, report):
                 report.errors.append(f"member {member.id} references missing {label} node {node}")
         if member.section_id not in section_ids:
             report.errors.append(f"member {member.id} references missing section {member.section_id}")
+        end = getattr(member, "section_end_id", None)
+        if end is not None and end not in section_ids:
+            report.errors.append(f"member {member.id} references missing end section {end}")
 
     for surface in model.surfaces:
         missing = [n for n in surface.nodes if n not in node_ids]

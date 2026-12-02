@@ -53,8 +53,8 @@
                 "simplify": false
             },
             {
-                "name": "id",
-                "nickname": "id",
+                "name": "ID",
+                "nickname": "ID",
                 "description": "Optional fixed ID. Empty = numbered consecutively.",
                 "optional": true,
                 "allowTreeAccess": true,

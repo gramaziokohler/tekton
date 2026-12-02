@@ -219,3 +219,31 @@ is fixed - it is the model telling the truth about itself.
 beams only, so a plate model reaches analysis unsupported. `TektonSupportNodes`
 closes that on the analysis side: pick nodes by level or by point and support
 them directly.
+
+## `tekton_timbermodel.ghx` + `beam_grid_model.json` + `build_beam_model.py`
+
+A TimberModel that arrives with its supports, the way a design tool hands one
+over: the canvas loads the file and places no Support component. A 2 x 2 field
+beam grid (4 m fields, mm) on five columns.
+
+- **Supports travel in the model.** Each column carries `support_points` at
+  its foot - compas_timber's own channel, the structural segments split there
+  - and the type beside them in `support_types` (`{"0": "fixed"}`, by the
+  point's index): the middle column fixed, the corners pinned (no type given).
+  Translate makes the supports from them; Tekton Support writes the same two
+  attributes.
+- **Area loads per region.** Area Load takes a pressure and a load case per
+  region (a shorter list repeats its last): here the west half 1 kN/m2, the
+  east half 3 kN/m2, both in `Q roof` - 32 + 96 kN. A load case per group of
+  regions is pattern loading.
+- **Backend from a value list**, OpenSees selected: it runs with no licence
+  and no key. RFEM/RSTAB need RFEM running and a Dlubal API key whose company
+  has an API Service plan - in the repo's `.env` (`DLUBAL_API_KEY=...`), or the
+  path of a key file on the Backend's `api_key`; never the key itself.
+
+Rebuild the model with the repo venv:
+
+```bash
+.venv/bin/python packages/tekton_gh/examples/build_beam_model.py \
+    packages/tekton_gh/examples/beam_grid_model.json
+```

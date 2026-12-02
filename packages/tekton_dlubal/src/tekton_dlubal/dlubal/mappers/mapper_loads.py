@@ -78,6 +78,12 @@ def design_situation_for(combination_type):
     return DESIGN_SITUATIONS.get((combination_type or "ULS").upper(), DESIGN_SITUATIONS["ULS"])
 
 
+
+#: kN/m: a member load component smaller than this (1 N/m) is not written; RFEM reads it as 0.
+MIN_LINE_LOAD = 1e-3
+#: kN/m2: the same for a surface load (1 N/m2).
+MIN_AREA_LOAD = 1e-3
+
 class LoadMapper:
     """Maps neutral load cases, loads and combinations to Dlubal objects."""
 
@@ -185,7 +191,9 @@ class LoadMapper:
 
         loads = []
         for _axis, magnitude, direction_name in directions:
-            if not magnitude:
+            # RFEM refuses a load it reads as zero ("Please enter a nonzero value",
+            # 2026-12-01: a cell with 0.0001 kN/m2 of water); below 1 N/m it is noise
+            if abs(magnitude) < MIN_LINE_LOAD:
                 continue
             loads.append(
                 self.Loads.MemberLoad(
@@ -229,7 +237,7 @@ class LoadMapper:
 
         loads = []
         for magnitude, direction_name in directions:
-            if not magnitude:
+            if abs(magnitude) < MIN_AREA_LOAD:  # RFEM refuses a load it reads as zero
                 continue
             loads.append(
                 self.Loads.SurfaceLoad(

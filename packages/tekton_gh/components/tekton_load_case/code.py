@@ -112,7 +112,7 @@ def _warn(message):
 name: str  # type: ignore
 category: str  # type: ignore
 self_weight: bool  # type: ignore
-id: int  # type: ignore
+ID: int  # type: ignore
 
 # --------------------- SCRIPT ---------------------
 
@@ -144,7 +144,7 @@ if action not in CATEGORIES:
     action = "PERMANENT"
 
 load_case = StructuralLoadCase(
-    id=int(id) if id else 1,
+    id=int(ID) if ID else 1,
     name=name or "Load Case",
     action_category=action,
     self_weight=bool(self_weight),

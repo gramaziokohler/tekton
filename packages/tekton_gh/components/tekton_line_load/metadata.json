@@ -1,0 +1,81 @@
+{
+    "name": "Tekton Line Load",
+    "nickname": "TLLoad",
+    "category": "Tekton",
+    "subcategory": "1 | Author",
+    "description": "Line load along curves, in kN/m - a hung facade, a parapet, a wall on a beam grid. TektonApplyLoads puts it on the horizontal members lying along each curve (in plan, within 0.15 m), not on the columns under them; a member covered only in part takes its share over its whole length (the total kept). A force and a load case per curve.",
+    "exposure": 16,
+    "instanceGuid": "7ec70000-0000-0000-0000-000000000032",
+    "ghpython": {
+        "marshalGuids": true,
+        "iconDisplay": 0,
+        "inputParameters": [
+            {
+                "name": "lines",
+                "nickname": "lines",
+                "description": "Polylines the load runs along (tested in plan).",
+                "optional": false,
+                "allowTreeAccess": true,
+                "showTypeHints": true,
+                "scriptParamAccess": "list",
+                "wireDisplay": "default",
+                "sourceCount": 0,
+                "typeHintID": "curve",
+                "reverse": false,
+                "simplify": false
+            },
+            {
+                "name": "force",
+                "nickname": "force",
+                "description": "Line load [kN/m], one per line (a shorter list repeats its last). Negative z is downward.",
+                "optional": false,
+                "allowTreeAccess": true,
+                "showTypeHints": true,
+                "scriptParamAccess": "list",
+                "wireDisplay": "default",
+                "sourceCount": 0,
+                "typeHintID": "vector",
+                "reverse": false,
+                "simplify": false
+            },
+            {
+                "name": "load_case",
+                "nickname": "load_case",
+                "description": "Load case from TektonLoadCase, one per line (a shorter list repeats its last).",
+                "optional": true,
+                "allowTreeAccess": true,
+                "showTypeHints": true,
+                "scriptParamAccess": "list",
+                "wireDisplay": "default",
+                "sourceCount": 0,
+                "typeHintID": "ghdoc",
+                "reverse": false,
+                "simplify": false
+            },
+            {
+                "name": "band",
+                "nickname": "band",
+                "description": "Only members within this depth below the highest level (document units). Empty = every level.",
+                "optional": true,
+                "allowTreeAccess": true,
+                "showTypeHints": true,
+                "scriptParamAccess": "item",
+                "wireDisplay": "default",
+                "sourceCount": 0,
+                "typeHintID": "float",
+                "reverse": false,
+                "simplify": false
+            }
+        ],
+        "outputParameters": [
+            {
+                "name": "load",
+                "nickname": "load",
+                "description": "Line loads for TektonApplyLoads, one per force and load case",
+                "optional": false,
+                "sourceCount": 0,
+                "graft": false
+            }
+        ]
+    }
+}

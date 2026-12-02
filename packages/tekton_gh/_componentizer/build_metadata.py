@@ -168,9 +168,10 @@ COMPONENTS = [
         sub=SUB_AUTHOR,
         exposure=SECTION_2,
         description=(
-            "Mark support points on beams. Writes beam.attributes['support_points'] - the only "
-            "channel the translator reads today. The points have to lie on the beam axis "
-            "(tolerance 1e-4 in model units)."
+            "Mark support points on beams. Writes beam.attributes['support_points'] (compas_timber's "
+            "channel: the segments split there) and each point's type in "
+            "beam.attributes['support_types']. A model that arrives with support_points needs no "
+            "Support. The points have to lie on the beam axis (tolerance 1e-4 in model units)."
         ),
         inputs=[
             p("model", desc="TimberModel (COMPAS Timber).", optional=False),
@@ -203,7 +204,7 @@ COMPONENTS = [
             p("name", "str", desc="Name of the load case."),
             p("category", "str", desc="EN 1990 action category; pick from the drop-down. PERMANENT, A-H (imposed), SNOW, SNOW_HIGH, WIND, THERMAL."),
             p("self_weight", "bool", desc="Apply self-weight automatically."),
-            p("id", "int", desc="Optional fixed ID. Empty = numbered consecutively."),
+            p("ID", "int", desc="Optional fixed ID. Empty = numbered consecutively."),
         ],
         outputs=[o("load_case", "Load case for Translate/Loads")],
     ),
@@ -262,17 +263,40 @@ COMPONENTS = [
             "for rectangles, centroid rule otherwise). Regions are closed curves tested in "
             "plan, even-odd: outline plus inner curve is the ring between. On plates use "
             "Surface Load. On a shaped (folded) roof give 'band'; 'transfer' makes RFEM carry "
-            "the load as load transfer surfaces."
+            "the load as load transfer surfaces. A pressure and a load case per region: loads "
+            "computed elsewhere, zone by zone, and pattern loading (a load case per group)."
         ),
         inputs=[
             p("regions", "curve", access="list", desc="Closed curves; a field is loaded when its centre lies inside (even-odd, in plan). Empty = the whole level."),
-            p("pressure", "vector", desc="Area load [kN/m2]. Negative z is downward.", optional=False),
-            p("load_case", desc="Load case from TektonLoadCase."),
+            p("pressure", "vector", access="list", desc="Area load [kN/m2], one per region (a shorter list repeats its last). Negative z is downward.", optional=False),
+            p("load_case", access="list", desc="Load case from TektonLoadCase, one per region (a shorter list repeats its last). Pattern loading: a load case per group of regions."),
             p("level", "float", desc="z of the beam grid (document units). Empty = the highest level."),
             p("band", "float", desc="Shaped roof: every near-horizontal member (rising up to 0.25 m per m) whose mid-height lies within this depth below the level (document units). Empty = one flat level."),
             p("transfer", "bool", desc="RFEM: carry the load as load transfer surfaces (Lastuebertragungsflaechen) on the fields instead of member loads, as an engineer models it. Other backends always get the member loads."),
+            p("span", "str", access="list", desc="One-way span per region (a shorter list repeats its last): x or y - decking or a secondary structure bearing on the two girders across it, each region (a cell of an open bay) by the lever rule. Empty = both ways (45-degree rule)."),
         ],
-        outputs=[o("load", "Area load for TektonApplyLoads")],
+        outputs=[o("load", "Area loads for TektonApplyLoads, one per pressure and load case")],
+    ),
+    dict(
+        folder="tekton_line_load",
+        uid=32,
+        name="Tekton Line Load",
+        nickname="TLLoad",
+        sub=SUB_AUTHOR,
+        exposure=SECTION_4,
+        description=(
+            "Line load along curves, in kN/m - a hung facade, a parapet, a wall on a beam grid. "
+            "TektonApplyLoads puts it on the horizontal members lying along each curve (in plan, "
+            "within 0.15 m), not on the columns under them; a member covered only in part takes "
+            "its share over its whole length (the total kept). A force and a load case per curve."
+        ),
+        inputs=[
+            p("lines", "curve", access="list", desc="Polylines the load runs along (tested in plan).", optional=False),
+            p("force", "vector", access="list", desc="Line load [kN/m], one per line (a shorter list repeats its last). Negative z is downward.", optional=False),
+            p("load_case", access="list", desc="Load case from TektonLoadCase, one per line (a shorter list repeats its last)."),
+            p("band", "float", desc="Only members within this depth below the highest level (document units). Empty = every level."),
+        ],
+        outputs=[o("load", "Line loads for TektonApplyLoads, one per force and load case")],
     ),
     dict(
         folder="tekton_surface_load",
@@ -320,6 +344,8 @@ COMPONENTS = [
             p("combination_type", "str", desc="ULS | SLS, for a manual combination. Default ULS."),
             p("generate", "bool", desc="Build the EN 1990 combinations from the load cases' action categories instead of taking 'factors'."),
             p("favourable", "bool", desc="Treat permanent actions as favourable (gamma_G = 1.0). For uplift, where self-weight helps and must not be inflated."),
+            p("code", "str", desc="Design code for generated combinations: EN (EN 1990, default) or SIA (SIA 260: accompanying actions by psi_0 without gamma_Q, gamma_G favourable 0.80; categories D and F refused, unsourced). RFEM sets the matching timber standard (EN 1995 / SIA 265)."),
+            p("altitude", "float", desc="SIA 260 only: the site's reference altitude h0 in m (SIA 261 Anhang D) - the snow factors depend on it (psi = 1 - 60/h0, 1 - 250/h0, 1 - 1000/h0)."),
         ],
         outputs=[
             o("combination", "Combination(s) for TektonApplyLoads"),

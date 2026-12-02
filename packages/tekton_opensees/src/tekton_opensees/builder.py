@@ -36,6 +36,7 @@ from tekton_core.core.materials import Material as NeutralMaterial
 
 from tekton_opensees.conventions import G_ACC
 from tekton_opensees.conventions import RIGID_FACTOR
+from tekton_opensees.conventions import lobatto
 from tekton_opensees.conventions import local_axes
 from tekton_opensees.conventions import section_constants
 from tekton_opensees.conventions import stiffness_kn_m2
@@ -307,6 +308,32 @@ class ModelBuilder:
                 self.built.member_stations[member.id] = [0.0, length]
                 self.built.member_self_weight[member.id] = 0.0
             else:
+                tapered = sections.get(getattr(member, "section_end_id", None))
+                if tapered is not None and tapered.id != section.id and tapered.width > 0 and tapered.height > 0:
+                    # A section per integration point, interpolated linearly
+                    # between the two ends: the force-based element takes them
+                    # as they are. Self-weight and stiffness from the mean.
+                    locations, weights = lobatto(self.stations)
+                    tags = []
+                    for x in locations:
+                        w = section.width + (tapered.width - section.width) * x
+                        h = section.height + (tapered.height - section.height) * x
+                        tags.append(self._next_section)
+                        self._next_section += 1
+                        a, i_y, i_z, i_t = section_constants(w, h)
+                        self.ops.section("Elastic", tags[-1], e, a, i_z, i_y, g, i_t)
+                    integration = self._next_section
+                    self._next_section += 1
+                    self.ops.beamIntegration("UserDefined", integration, len(tags), *tags, *locations, *weights)
+                    area, iy, iz, j = section_constants(
+                        0.5 * (section.width + tapered.width), 0.5 * (section.height + tapered.height))
+                    self.ops.element("forceBeamColumn", int(member.id), i_tag, j_tag, transf, integration)
+                    self.built.member_kind[member.id] = "beam"
+                    self.built.member_stiffness[member.id] = (e * iy, e * iz)
+                    self.built.member_stations[member.id] = [float(x) for x in self.ops.sectionLocation(int(member.id))]
+                    self.built.member_self_weight[member.id] = material.density_mean * G_ACC / 1000.0 * area
+                    self.built.member_elements[member.id] = int(member.id)
+                    continue
                 area, iy, iz, j = section_constants(section.width, section.height)
                 sec_tag = self._next_section
                 self._next_section += 1
