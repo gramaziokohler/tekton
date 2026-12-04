@@ -129,7 +129,8 @@ def test_empty_sheets_still_have_headers(column_model, tmp_path):
 
 
 def test_section_dimensions_are_rounded_not_truncated(tmp_path):
-    """0.115 m must become 115 mm, not 114."""
+    """0.115 m must become 115 mm, not 114; height first (SAF's Rectangle is
+    "H; B", as RFEM writes 880;240 for a 240 x 880 girder)."""
     model = StructuralModel()
     model.materials[1] = "C24"
     model.sections.append(StructuralSection(id=1, name="R_M1 0.115/0.2", width=0.115, height=0.2, shape_type="rectangular", material_id=1))
@@ -138,7 +139,7 @@ def test_section_dimensions_are_rounded_not_truncated(tmp_path):
     SAFExporter(model).export(str(path))
 
     sections = _sheet(path, "StructuralCrossSection")
-    assert sections.iloc[0]["Parameters [mm]"].startswith("115;")
+    assert sections.iloc[0]["Parameters [mm]"] == "200;115"
 
 
 def test_load_case_attributes_come_from_the_model(column_model, tmp_path):
@@ -188,3 +189,103 @@ def test_legacy_string_material_still_exports_with_real_properties(column_model,
     row = materials.iloc[0]
     assert row["Quality"] == "C24"
     assert float(row["E modulus [MPa]"]) == 11000.0
+
+
+# --- loads, combinations, tapered members ---------------------------------
+
+@pytest.fixture
+def loaded(column_model, tmp_path):
+    """The column with a permanent and a roof case, a line load in each, a
+    combination of both, and a second section it tapers to."""
+    from tekton_core.core.model import StructuralLoadCase
+    from tekton_core.core.model import StructuralMemberLoad
+    from tekton_core.core.releases import LoadCombination
+
+    column_model.sections.append(StructuralSection(id=2, name="R_M1 0.1/0.4", width=0.1, height=0.4, shape_type="rectangular", material_id=1))
+    column_model.members[0].section_end_id = 2
+    column_model.load_cases.append(StructuralLoadCase(id=1, name="G3 substrate", action_category="PERMANENT"))
+    column_model.load_cases.append(StructuralLoadCase(id=2, name="Q imposed", action_category="H"))
+    column_model.member_loads.append(StructuralMemberLoad(id=1, member_id=1, load_case_id=1, force=Vector(0, 0, -2.5)))
+    column_model.member_loads.append(StructuralMemberLoad(id=2, member_id=1, load_case_id=2, force=Vector(0.5, 0, -1.0)))
+    column_model.load_combinations.append(
+        LoadCombination(id=1, name="ULS Q leading", factors={1: 1.35, 2: 1.5}, combination_type="ULS", design_code="SIA"))
+    path = tmp_path / "loaded.xlsx"
+    assert SAFExporter(column_model).export(str(path)) is not False
+    return path
+
+
+def test_member_loads_are_written_one_row_per_component(loaded):
+    actions = _sheet(loaded, "StructuralCurveAction")
+    rows = {(r["Load case"], r["Direction"]): r for _, r in actions.iterrows()}
+
+    assert set(rows) == {("G3 substrate", "Z"), ("Q imposed", "X"), ("Q imposed", "Z")}
+    assert rows[("G3 substrate", "Z")]["Value 1 [kN/m]"] == pytest.approx(-2.5)
+    first = rows[("G3 substrate", "Z")]
+    assert first["Member"] == "CM1" and first["Force action"] == "On beam"
+    assert (first["Coordinate definition"], first["Start point [m]"], first["End point [m]"]) == ("Relative", 0.0, 1.0)
+
+
+def test_combinations_are_written_with_their_factors(loaded):
+    row = _sheet(loaded, "StructuralLoadCombination").iloc[0]
+
+    assert row["Category"] == "ULS (Ultimate Limit State)"  # the enum's full text: RFEM maps it
+    assert (row["Load case name 1"], row["Load factor 1"]) == ("G3 substrate", 1.35)
+    assert (row["Load case name 2"], row["Load factor 2"]) == ("Q imposed", 1.5)
+
+
+def test_each_variable_category_gets_its_own_load_group(loaded):
+    groups = _sheet(loaded, "StructuralLoadGroup").set_index("Name")
+    cases = _sheet(loaded, "StructuralLoadCase").set_index("Name")
+
+    assert groups.loc["G", "Load group type"] == "Permanent"
+    assert (groups.loc["Q_H", "Load group type"], groups.loc["Q_H", "Load type"]) == ("Variable", "Roofs")
+    assert cases.loc["Q imposed", "Load group"] == "Q_H"
+
+
+def test_a_tapered_member_names_its_varying_definition(loaded):
+    member = _sheet(loaded, "StructuralCurveMember").iloc[0]
+    varying = _sheet(loaded, "StructuralCurveMemberVarying").set_index("Name")
+
+    assert member["Cross section"] == "R_M1 0.1/0.2"
+    definition = varying.loc[member["Arbitrary definition"]]
+    assert definition["Cross sections 1"] == "R_M1 0.1/0.2,R_M1 0.1/0.4"
+    assert definition["Span 1"] == 1.0
+
+
+def test_the_torsion_constant_is_the_rectangle_s():
+    from tekton_saf.exporter.saf import torsion_constant
+
+    assert torsion_constant(0.1, 0.1) == pytest.approx(0.1406 * 0.1 ** 4, rel=0.01)  # square: 0.1406 a^4
+    assert torsion_constant(0.1, 0.4) == torsion_constant(0.4, 0.1)
+
+
+def test_the_model_sheet_is_label_value_rows_as_rfem_reads_them(exported):
+    """No header row, the rows as RFEM 6.16 writes them in its own SAF export (SAF
+    Version on row 16): its native importer refuses the file otherwise ("Unable to
+    find appropriate documentation file of SAF version")."""
+    rows = pd.read_excel(exported, sheet_name="Model", header=None).fillna("").values.tolist()
+
+    assert rows[0] == ["Name", "model"]
+    assert rows[15] == ["SAF Version", "1.0.5"]
+    assert [r[0] for r in rows].count("Name") == 1
+
+
+def test_snow_and_roof_cases_carry_their_load_type_and_duration(loaded):
+    cases = _sheet(loaded, "StructuralLoadCase").set_index("Name")
+
+    assert (cases.loc["Q imposed", "Load type"], cases.loc["Q imposed", "Duration"]) == ("Maintenance", "Short")
+    assert (cases.loc["G3 substrate", "Load type"], cases.loc["G3 substrate", "Duration"]) == ("Standard", "Long")
+
+
+def test_text_is_written_as_shared_strings_as_rfem_reads_it(loaded):
+    """RFEM 6.16's native SAF importer reads shared strings only; inline text
+    (openpyxl's default) leaves it without a 'SAF Version'."""
+    import zipfile
+
+    with zipfile.ZipFile(loaded) as z:
+        sheets = [z.read(n).decode() for n in z.namelist() if n.startswith("xl/worksheets/")]
+        rels = z.read("xl/_rels/workbook.xml.rels").decode()
+        assert "xl/sharedStrings.xml" in z.namelist()
+    assert not any("inlineStr" in s for s in sheets)
+    assert 'Target="/xl/' not in rels
+    assert _sheet(loaded, "StructuralLoadCase").set_index("Name").loc["Q imposed", "Load group"] == "Q_H"
