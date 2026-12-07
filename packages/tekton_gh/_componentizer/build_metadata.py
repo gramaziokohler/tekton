@@ -531,7 +531,10 @@ COMPONENTS = [
             p("backend", desc="From TektonBackend.", optional=False),
             p("load_cases", "int", access="list", desc="Load cases whose results are read. Empty = all."),
             p("model_name", "str", desc="Name of the model in the backend."),
-            p("calculate", "bool", desc="False = only hand over, do not calculate (handoff)."),
+            p("calculate", "bool", desc="False = push only: hand the model over, do not calculate or read results "
+              "back. True (default) also calculates and reads every load case and combination back, which is most "
+              "of a run's Dlubal API requests. The footer shows the estimate (RFEM/RSTAB). Results looked at in "
+              "RFEM itself cost none."),
             p("run", "bool", desc="Button. Triggers the run.", optional=False),
         ],
         outputs=[

@@ -69,7 +69,7 @@
             {
                 "name": "calculate",
                 "nickname": "calculate",
-                "description": "False = only hand over, do not calculate (handoff).",
+                "description": "False = push only: hand the model over, do not calculate or read results back. True (default) also calculates and reads every load case and combination back, which is most of a run's Dlubal API requests. The footer shows the estimate (RFEM/RSTAB). Results looked at in RFEM itself cost none.",
                 "optional": true,
                 "allowTreeAccess": true,
                 "showTypeHints": true,

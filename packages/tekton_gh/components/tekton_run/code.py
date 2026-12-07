@@ -8,6 +8,13 @@ leaves behind a handover-ready model as a side effect.
 Trigger by button ONLY. Two reasons: the run blocks Grasshopper for as long as
 it calculates, and every run rebuilds the model in the backend from scratch. An
 auto-recompute on every slider wiggle would be fatal.
+
+RFEM/RSTAB: every call counts against the Dlubal API plan (Free: 500 a month).
+A push is about 15 requests; calculating and reading the results back adds 5
+per load case or combination - most of a run. 'calculate' False pushes only;
+calculating and looking at results in RFEM itself costs nothing. The footer shows
+the run's cost with the current input ("~81 API req."), before the button is
+pressed; with OpenSees or SAF none.
 """
 # venv: tekton-test
 # r: compas, compas_timber
@@ -54,6 +61,31 @@ def _error(message):
         Grasshopper.Kernel.GH_RuntimeMessageLevel.Error, message
     )
 
+
+def _api_footer():
+    """RFEM/RSTAB: about how many Dlubal API requests a run with this input costs,
+    for the footer; None for a backend that makes no API calls."""
+    if structural is None or backend is None:
+        return None
+    get = backend.get if isinstance(backend, dict) else lambda k, d=None: getattr(backend, k, d)
+    gh_src = os.path.join(get("repo") or "", "packages", "tekton_gh", "src")
+    if os.path.isdir(gh_src) and gh_src not in sys.path:
+        sys.path.insert(0, gh_src)
+    try:
+        import importlib
+
+        import tekton_gh.worker as worker
+
+        if not hasattr(worker, "api_request_footer"):  # Rhino still holds a worker from before
+            worker = importlib.reload(worker)
+        api_request_footer = worker.api_request_footer
+    except (ImportError, AttributeError):
+        return None
+    return api_request_footer(structural, get("backend", "rfem"), list(load_cases) if load_cases else None,
+                              True if calculate is None else bool(calculate))  # noqa: F821
+
+
+_api = _api_footer()
 
 if not run:
     if _cached:
@@ -149,3 +181,7 @@ else:
 
 for line in log:
     print(line)
+
+# The run's cost in the footer, under whatever the run left there (RFEM/RSTAB only).
+if _api:
+    ghenv.Component.Message = "{}\n{}".format(ghenv.Component.Message, _api)  # type: ignore # noqa: F821

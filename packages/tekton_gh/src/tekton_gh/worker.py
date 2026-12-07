@@ -239,6 +239,67 @@ def model_fingerprint(structural_model):
     return _fingerprint(structural_model)
 
 
+#: Backends that call the Dlubal API, every call counted against its plan (Free:
+#: 500 a month). OpenSees and SAF need none.
+API_BACKENDS = ("rfem", "rstab")
+
+
+def api_request_estimate(structural_model, load_cases=None, calculate=True, design=False):
+    """The Dlubal API calls one Run makes, counted from the code paths:
+    ``{"push", "read", "total"}``.
+
+    Push (``DlubalImporter.run``): find and activate our model 2, plus 2 when it
+    has to be created; clear it 1; with combinations the SIA/EN classification 2
+    and one design situation per kind of combination; the objects in one batch 1;
+    load transfer surfaces 2; each material a library grade is overwritten for
+    (BU-SSH40h over GL28h) 2. Read (``DlubalResultReader.read``): select the
+    model 4, calculate 1, then per load case and combination the solver's error
+    table and four result tables, 5 (7 with plates).
+
+    An upper bound: Dlubal bills calls that change a model, calculate or read
+    results, not service calls (listing or activating models), so the account's
+    figure can be a little lower. ``design`` (the timber add-on) adds more and
+    is not counted.
+    """
+    combinations = list(getattr(structural_model, "load_combinations", None) or [])
+    push = 2 + 2 + 1  # find/activate (+ create, counted), clear
+    if combinations:
+        push += 2 + len({str(getattr(c, "combination_type", "ULS")).upper() for c in combinations})
+    push += 1  # the batch
+    if any(getattr(a, "transfer_surface", False) for a in getattr(structural_model, "area_loads", None) or []):
+        push += 2
+    push += 2 * len(_overwritten_materials(structural_model))
+    read = 0
+    if calculate:
+        cases = list(load_cases or []) or list(getattr(structural_model, "load_cases", None) or [])
+        per = 7 if getattr(structural_model, "surfaces", None) else 5
+        read = 4 + 1 + per * (len(cases) + len(combinations))
+    return {"push": push, "read": read, "total": push + read}
+
+
+def _overwritten_materials(structural_model):
+    """The model's materials that RFEM's library lacks (a base grade overwritten)."""
+    out = []
+    for value in (getattr(structural_model, "materials", None) or {}).values():
+        try:
+            from tekton_core.core.materials import Material
+
+            material = Material.resolve(value)
+        except Exception:
+            material = value
+        if getattr(material, "library_base", ""):
+            out.append(material)
+    return out
+
+
+def api_request_footer(structural_model, backend, load_cases=None, calculate=True):
+    """The component footer's line, e.g. "~81 API req.", or None for a backend
+    that makes no Dlubal API calls."""
+    if str(backend or "rfem").lower() not in API_BACKENDS:
+        return None
+    return "~{} API req.".format(api_request_estimate(structural_model, load_cases, calculate)["total"])
+
+
 def python_version_note():
     """One-liner for error messages that names the most common cause."""
     return "Rhino Python: {}. Backends need >= 3.10 and therefore run in the worker.".format(
