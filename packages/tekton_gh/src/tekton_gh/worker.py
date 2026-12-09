@@ -18,7 +18,8 @@ Flow::
 
 Which worker: from a repo checkout, the repo's own ``.venv``; for a Tekton
 installed from the Package Manager, the environment in ``~/.tekton/worker``
-(see :func:`find_worker_python`). ``TEKTON_WORKER_PYTHON`` overrides both.
+(see :func:`find_worker_python`), which `Tekton Info` sets up
+(:mod:`tekton_gh.worker_setup`). ``TEKTON_WORKER_PYTHON`` overrides both.
 
 TODO(scaffold): The worker CLI (`tekton run ...`) does not exist yet. It
 belongs in `tekton_app`, which already depends on tekton_dlubal and tekton_saf
@@ -81,7 +82,8 @@ def worker_setup_hint(repo_root=None):
     from tekton_gh import __version__
 
     return (
-        "Create the worker environment once (Python 3.12, needs uv):\n"
+        "Press the 'setup' button on Tekton Info, which sets it up in the background.\n"
+        "By hand (Python 3.12, needs uv):\n"
         "  uv venv --python 3.12 {dir}\n"
         "  uv pip install --python {dir} tekton-app=={v} tekton-opensees=={v}\n"
         "or point {var} at a Python that has them.".format(dir=WORKER_DIR, v=__version__, var=WORKER_PYTHON_ENV_VAR)

@@ -22,6 +22,9 @@ requires-python = ">=3.9"
 # packages/*/src on sys.path instead (see tekton_gh/env.py).
 dependencies = [
     "tekton-core == 0.1.0",
+    # Sets up the worker environment (Python 3.12 + backends) from inside
+    # Rhino: Tekton Info's 'setup' button, see tekton_gh.worker_setup.
+    "uv >= 0.5",
 ]
 
 [project.urls]

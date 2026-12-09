@@ -3,7 +3,7 @@
     "nickname": "TInfo",
     "category": "Tekton",
     "subcategory": "0 | Setup",
-    "description": "Status report of the Tekton environment: Python version, compas_timber version, whether compas_timber.structural is present, whether the repo and the worker venv are found. First place to look when a component turns red.",
+    "description": "Status report of the Tekton environment: Python version, compas_timber version, whether compas_timber.structural is present, whether the repo and the worker venv are found. First place to look when a component turns red. For a Tekton from the Package Manager, 'setup' creates or updates the worker environment.",
     "exposure": 2,
     "instanceGuid": "7ec70000-0000-0000-0000-000000000001",
     "ghpython": {
@@ -21,6 +21,20 @@
                 "wireDisplay": "default",
                 "sourceCount": 0,
                 "typeHintID": "str",
+                "reverse": false,
+                "simplify": false
+            },
+            {
+                "name": "setup",
+                "nickname": "setup",
+                "description": "Connect a Button. Installed Tekton only: sets up (or updates) the worker environment in ~/.tekton/worker in the background - Python 3.12 and the backends, a few minutes the first time. Recompute to follow the progress.",
+                "optional": true,
+                "allowTreeAccess": true,
+                "showTypeHints": true,
+                "scriptParamAccess": "item",
+                "wireDisplay": "default",
+                "sourceCount": 0,
+                "typeHintID": "bool",
                 "reverse": false,
                 "simplify": false
             }

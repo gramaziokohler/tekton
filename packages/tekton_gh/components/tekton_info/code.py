@@ -2,7 +2,8 @@
 
 First place to look when components turn red. Answers: which Python, which
 compas_timber, is the structural branch there, is the repo found, is there a
-worker venv.
+worker venv. For a Tekton installed from the Package Manager, the 'setup'
+button creates or updates that worker venv (tekton_gh.worker_setup).
 
 This component is deliberately the only one that still prints something useful
 *without* a working setup - it must never fail hard.
@@ -17,6 +18,7 @@ ghenv.Component.Message = "Info"  # type: ignore # noqa: F821
 
 # --------------------- INPUTS ---------------------
 repo: str  # type: ignore
+setup: bool  # type: ignore
 
 # --------------------- SCRIPT ---------------------
 
@@ -94,22 +96,26 @@ if not (repo and str(repo).strip()) and not os.environ.get("TEKTON_REPO"):
     installed = bool(importlib.util.find_spec("tekton_core") and importlib.util.find_spec("tekton_gh"))
 
 root = None if installed else _find_repo(repo)
+worker_ready = True
 if installed:
     from tekton_gh import __version__ as _tekton_version
-    from tekton_gh.worker import find_worker_python, worker_setup_hint
+    from tekton_gh import worker_setup
 
     report.append("Tekton {} (installed from the Package Manager, no repo needed)".format(_tekton_version))
-    _worker = find_worker_python()
-    if _worker:
-        report.append("Worker: {}".format(_worker))
-    else:
-        report.append("Worker: NOT SET UP")
-        report.extend("  " + line for line in worker_setup_hint().splitlines())
+    if setup:
+        report.append(worker_setup.start(_tekton_version))
+    report.extend(worker_setup.report_lines(_tekton_version))
+    _worker_state = worker_setup.status(_tekton_version)["state"]
+    worker_ready = _worker_state in ("ready", "unknown")
+    if _worker_state == "running":
+        ghenv.Component.Message = "Setup..."  # type: ignore # noqa: F821
 elif root is None:
     report.append("Repo: NOT FOUND")
     report.append("  -> Set the 'repo' input or the TEKTON_REPO environment variable.")
 else:
     report.append("Repo: {}".format(root))
+    if setup:
+        report.append("  ('setup' is for an installed Tekton; from the repo the worker is its .venv.)")
     # Deposit it for the session: most components have no repo input of
     # their own and would not find it otherwise.
     os.environ["TEKTON_REPO"] = root
@@ -167,7 +173,7 @@ if compas_timber is not None:
             import tekton_core  # noqa: F401
 
             report.append("tekton_core: OK")
-            ok = installed or root is not None
+            ok = (installed and worker_ready) or root is not None
         except ImportError as exc:
             report.append("tekton_core not importable ({})".format(exc))
 

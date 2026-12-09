@@ -37,7 +37,13 @@ or `TEKTON_REPO`) still wins.
 The worker of an installed Tekton lives in `~/.tekton/worker` (Python 3.12,
 `tekton-app` + `tekton-opensees` at the same version), and reads the Dlubal
 key from `TEKTON_API_KEY`/`DLUBAL_API_KEY` or `~/.tekton/.env`.
-`TEKTON_WORKER_PYTHON` overrides the location. `Tekton Info` reports both.
+`TEKTON_WORKER_PYTHON` overrides the location. `Tekton Info` reports both,
+and its `setup` button creates the worker, or updates it when the components
+are newer (`tekton_gh.worker_setup`): uv, which comes with `tekton-gh`,
+fetches Python 3.12 and installs the pinned packages into `worker.new`, a
+smoke import checks them, and only then does it replace `worker`. It runs in
+the background; progress in `~/.tekton/worker-setup.log`. To try it before a
+release, point `TEKTON_WORKER_FIND_LINKS` at a folder of built wheels.
 
 ## Every release
 
@@ -58,9 +64,11 @@ Tooling: `uv sync --extra dev --extra release`.
    Wait for all six to be green.
 6. *Actions -> publish_yak -> Run workflow*, `test`. It refuses unless
    `X.Y.Z` is on PyPI.
-7. In a clean Rhino 8 (no checkout, no `TEKTON_REPO`): `_TestPackageManager`,
-   install `tekton`, restart, run an example with the OpenSees backend; with
-   an RFEM licence on Windows, the RFEM backend too.
+7. In a clean Rhino 8 (no checkout, no `TEKTON_REPO`, no `~/.tekton/worker`):
+   `_TestPackageManager`, install `tekton`, restart; press `setup` on
+   `Tekton Info` and recompute until the worker is OK; run an example with
+   the OpenSees backend; with an RFEM licence on Windows, the RFEM backend
+   too.
 8. *publish_yak* again, `prod`.
 9. `gh release create vX.Y.Z` with the changelog section; update the
    Food4Rhino listing.
@@ -96,7 +104,5 @@ run `yak login --ci` (a non-expiring key), and
   three are real projects now, which frees the slots: register
   `tekton-dlubal`, `tekton-opensees`, `tekton-saf`, then *Re-run failed
   jobs* on the same run - it reuses that run's wheels.
-- The worker bootstrap: something that creates `~/.tekton/worker` for the
-  user (a setup component, or `install.py` installing from PyPI).
 - A real package icon (`packages/tekton_gh/yak_template/icon.png` is the
   Display icon as a placeholder).
