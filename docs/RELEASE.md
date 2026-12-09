@@ -89,6 +89,13 @@ run `yak login --ci` (a non-expiring key), and
   environment per project because PyPI refuses the same pending publisher
   for a second not-yet-existing project. The six environments exist in the
   repository settings, deployments limited to tags `v*`.
+  PyPI also takes at most 3 pending publishers at a time, so the first
+  release goes in two rounds: register `tekton-core`, `tekton-gh`,
+  `tekton-app`; tag; those three publish and the other three jobs fail
+  with `invalid-publisher` (the matrix does not cancel them). The first
+  three are real projects now, which frees the slots: register
+  `tekton-dlubal`, `tekton-opensees`, `tekton-saf`, then *Re-run failed
+  jobs* on the same run - it reuses that run's wheels.
 - The worker bootstrap: something that creates `~/.tekton/worker` for the
   user (a setup component, or `install.py` installing from PyPI).
 - A real package icon (`packages/tekton_gh/yak_template/icon.png` is the
