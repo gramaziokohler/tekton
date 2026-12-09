@@ -164,6 +164,3 @@ docs/discussion/
 
 # Extra venvs (e.g. the Python 3.9 Rhino-side test venv from build.yml)
 .venv*/
-
-# Screenshots for the talk deck (docs/presentation)
-docs/presentation/shots/
