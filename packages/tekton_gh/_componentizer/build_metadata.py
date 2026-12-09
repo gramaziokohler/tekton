@@ -86,10 +86,20 @@ COMPONENTS = [
         description=(
             "Status report of the Tekton environment: Python version, compas_timber version, "
             "whether compas_timber.structural is present, whether the repo and the worker venv "
-            "are found. First place to look when a component turns red."
+            "are found. First place to look when a component turns red. For a Tekton from the "
+            "Package Manager, 'setup' creates or updates the worker environment."
         ),
         inputs=[
             p("repo", "str", desc="Path to the Tekton monorepo. Empty = environment variable TEKTON_REPO."),
+            p(
+                "setup",
+                "bool",
+                desc=(
+                    "Connect a Button. Installed Tekton only: sets up (or updates) the worker "
+                    "environment in ~/.tekton/worker in the background - Python 3.12 and the "
+                    "backends, a few minutes the first time. Recompute to follow the progress."
+                ),
+            ),
         ],
         outputs=[o("report", "Diagnostic lines"), o("ok", "True when everything needed is there")],
     ),
