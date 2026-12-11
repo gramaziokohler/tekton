@@ -557,10 +557,23 @@ class TimberToStructural:
         Besides, one "group" set per ``attributes["member_group"]`` name, with
         the members of every beam that names it, single ones included: a
         handle to select the group in RFEM and change its section or hinges
-        at once. A member is then in its continuous set and in its group.
+        at once. A member is then in its continuous set and in its group. The
+        groups come first, so a first push numbers them 1, 2, ... at the top of
+        RFEM's list, above the many per-beam sets.
         """
         by_id = {m.id: m for m in model.members}
         made = {"continuous": 0, "group": 0}
+        for name, member_ids in sorted(self._group_keys.items()):
+            members = [i for i in member_ids if i in by_id]  # zero-length ones are gone
+            if not members:
+                continue
+            made["group"] += 1
+            model.member_sets.append(StructuralMemberSet(
+                id=_unique_id(self._set_ids, "member_group", name),
+                name=name,
+                member_ids=members,
+                set_type="group",
+            ))
         for key, member_ids in sorted(self._set_keys.items(), key=lambda kv: str(kv[0])):
             members = [by_id[i] for i in member_ids if i in by_id]  # zero-length ones are gone
             if len(members) < 2:
@@ -574,17 +587,6 @@ class TimberToStructural:
                 member_ids=[m.id for m in (ordered or members)],
                 set_type=set_type,
                 source_element_id=str(key),
-            ))
-        for name, member_ids in sorted(self._group_keys.items()):
-            members = [i for i in member_ids if i in by_id]  # zero-length ones are gone
-            if not members:
-                continue
-            made["group"] += 1
-            model.member_sets.append(StructuralMemberSet(
-                id=_unique_id(self._set_ids, "member_group", name),
-                name=name,
-                member_ids=members,
-                set_type="group",
             ))
         if made["continuous"] or made["group"]:
             self.report.append("member sets: {} continuous, {} group".format(made["continuous"], made["group"]))
