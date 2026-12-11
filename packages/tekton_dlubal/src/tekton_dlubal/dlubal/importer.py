@@ -16,6 +16,7 @@ from tekton_dlubal.dlubal.mappers.mapper_loads import LoadMapper
 from tekton_dlubal.dlubal.mappers.mapper_thicknesses import ThicknessMapper
 from tekton_dlubal.dlubal.mappers.mapper_surfaces import SurfaceMapper
 from tekton_dlubal.dlubal.mappers.mapper_sets import LoadTransferMapper
+from tekton_dlubal.dlubal.mappers.mapper_sets import WallTransferMapper
 from tekton_dlubal.dlubal.mappers.mapper_sets import MemberSetMapper
 # Translator removed here, handled upstream
 
@@ -244,7 +245,8 @@ class DlubalImporter:
             # Area loads that RFEM carries as load transfer surfaces replace their
             # member loads; the surfaces follow once the members' lines exist.
             transfer = LoadTransferMapper(conn.api, numbering, load_mapper)
-            replaced = transfer.skipped_member_loads(structural_model)
+            walls = WallTransferMapper(conn.api, numbering, load_mapper)  # the same, vertical: facades in the wind
+            replaced = transfer.skipped_member_loads(structural_model) | walls.skipped_member_loads(structural_model)
             for member_load in structural_model.member_loads:
                 if member_load.id in replaced:
                     continue
@@ -277,6 +279,10 @@ class DlubalImporter:
                 conn.create_object_list(transfer.build(conn.application, structural_model))
                 print("Load transfer surfaces: {surfaces} ({triangulated_fields} warped fields as triangles), "
                       "fields kept as member loads: {fields_as_member_loads}".format(**transfer.report))
+            if walls.wanted(structural_model):
+                conn.create_object_list(walls.build(conn.application, structural_model))
+                print("Wall load transfer surfaces: {surfaces} ({supported} on a supported foot), "
+                      "panels kept as member loads: {panels_as_member_loads}".format(**walls.report))
 
             # RFEM's wizard combines the load cases now that they exist.
             if by_wizard:

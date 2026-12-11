@@ -264,6 +264,31 @@ class StructuralAreaLoad:
     #: member loads follow it, and so does a load transfer surface's direction.
     span: Optional[str] = None
 
+
+@dataclass
+class StructuralWallLoad:
+    """A pressure on a wall that is not modelled - a facade between a floor and the beam over
+    it, in the wind - kept as such next to the member loads it became.
+
+    The wall spans vertically: its top hangs on the beam members along it, its foot stands on
+    the floor (``supported``: a line support takes the foot's share) or hangs free (the members
+    take all of it). Every backend gets the member loads (``member_load_ids``: half the wall's
+    height on the members, all of it when the foot is free). A backend that can carry the wall
+    itself - RFEM's load transfer surface, vertical - may drop those and build its own from
+    ``panels``: each ``{"members": [...], "nodes": [...], "floor": z, "supported": bool}``,
+    the members along its top end to end and their nodes in order (one more than the members),
+    the foot's level (m).
+    """
+    id: int
+    load_case_id: int
+    pressure: Vector = field(default_factory=lambda: Vector(0, 0, 0))  # kN/m2, horizontal
+    name: Optional[str] = None
+    panels: List[Dict[str, Any]] = field(default_factory=list)
+    member_load_ids: List[int] = field(default_factory=list)
+    #: Ask a backend that can to carry it as a load transfer surface (RFEM).
+    transfer_surface: bool = False
+
+
 @dataclass
 class StructuralModel:
     nodes: List[StructuralNode] = field(default_factory=list)
@@ -285,6 +310,7 @@ class StructuralModel:
     surface_connections: List[StructuralSurfaceConnection] = field(default_factory=list)
     member_sets: List[StructuralMemberSet] = field(default_factory=list)
     area_loads: List[StructuralAreaLoad] = field(default_factory=list)
+    wall_loads: List[StructuralWallLoad] = field(default_factory=list)
     results: Dict[int, StructuralResultSet] = field(default_factory=dict)
     # The design code ("SIA", "EN") when the model brings no combinations of its
     # own: the backend's combination wizard then makes them under that code (RFEM:

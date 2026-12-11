@@ -718,3 +718,144 @@ def apply_line_load(structural, load, to_meters=1.0, report=None, tol=0.15):
     if lines and not covered:
         report.append("  No horizontal member lies along the lines - check them (tested in plan, {} m).".format(tol))
     return {"members": len(covered), "partial": partial, "total": total}
+
+
+#: A wall standing on its floor spans from it to the beam: the beam takes half; hung free, all.
+WALL_SHARE = {True: 0.5, False: 1.0}
+
+
+def wall_load_specs(walls, pressures, load_cases, band=None, transfer=False):
+    """Wall loads' descriptions: a pressure (kN/m2, a horizontal vector) and a load case per
+    wall, matched as :func:`area_load_specs` (a shorter list repeats its last); walls with the
+    same pressure and load case make one description.
+
+    ``walls``: ``{"line": [(x, y, z), ...], "floor": z, "supported": bool}`` each - the line
+    along its top, at the level of the beam members it hangs on, in document units; the level
+    its foot stands on; whether the floor holds the foot (else it hangs free). ``transfer``: ask
+    a backend that can to carry them as load transfer surfaces (RFEM)."""
+    pressures = [p for p in pressures or [] if p is not None]
+    cases = list(load_cases or []) or [None]
+    if not pressures:
+        raise ValueError("no pressure")
+    if not walls:
+        raise ValueError("no walls")
+
+    def pick(values, i):
+        return values[min(i, len(values) - 1)]
+
+    specs, by_key = [], {}
+    for i, wall in enumerate(walls):
+        pressure = [float(v) for v in pick(pressures, i)]
+        case = pick(cases, i)
+        key = (tuple(pressure), getattr(case, "id", 1))
+        if key not in by_key:
+            by_key[key] = {"kind": "wall", "walls": [], "pressure": pressure, "load_case_id": key[1],
+                           "band": None if band is None else float(band), "transfer_surface": bool(transfer),
+                           "name": getattr(case, "name", None)}
+            specs.append(by_key[key])
+        by_key[key]["walls"].append(dict(wall))
+    return specs
+
+
+def _member_runs(structural, covered, line, least=0.5):
+    """The members along a line (``covered``: id -> covered fraction; those covered at least
+    ``least``) as runs end to end, in order along it: ``[{"members": [...], "nodes": [...]}]``."""
+    points = {n.id: n.point for n in structural.nodes}
+    by_id = {m.id: m for m in structural.members}
+    p, q = line[0], line[-1]
+    length = math.hypot(q[0] - p[0], q[1] - p[1]) or 1.0
+    u = ((q[0] - p[0]) / length, (q[1] - p[1]) / length)
+
+    def along(node):
+        c = points[node]
+        return (c[0] - p[0]) * u[0] + (c[1] - p[1]) * u[1]
+
+    items = []
+    for member_id, part in covered.items():
+        if part < least:
+            continue
+        m = by_id[member_id]
+        a, b = m.node_start, m.node_end
+        if along(a) > along(b):
+            a, b = b, a
+        items.append((along(a), member_id, a, b))
+    runs = []
+    for _t, member_id, a, b in sorted(items, key=lambda item: item[0]):
+        if runs and runs[-1]["nodes"][-1] == a:
+            runs[-1]["members"].append(member_id)
+            runs[-1]["nodes"].append(b)
+        else:
+            runs.append({"members": [member_id], "nodes": [a, b]})
+    return runs
+
+
+def apply_wall_load(structural, load, to_meters=1.0, report=None, tol=0.15):
+    """Put one wall load (:func:`wall_load_specs`' description) on the beam members along the
+    walls' tops (:func:`line_members`): per metre the pressure times the wall's height (its
+    foot to the line) times :data:`WALL_SHARE` - half standing on its floor, all hung free. A
+    member covered only in part gets its part, as :func:`apply_line_load`.
+
+    Appends the member loads (every backend takes those) and one :class:`StructuralWallLoad`
+    naming them and the walls' panels (the members along each top, end to end), so a backend
+    that can carry the wall itself - RFEM's load transfer surface - may do so instead.
+    Returns ``{"walls", "members", "total"}``. Plain Python 3.9: it runs inside Rhino too.
+    """
+    from compas.geometry import Vector
+
+    from tekton_core.core.model import StructuralMemberLoad
+    from tekton_core.core.model import StructuralWallLoad
+
+    report = report if report is not None else []
+    band = load.get("band")
+    band = None if band is None else band * to_meters
+    pressure = [float(v) for v in load["pressure"]]
+    nodes = {n.id: n.point for n in structural.nodes}
+    by_id = {m.id: m for m in structural.members}
+    forces, panels, total, missed = {}, [], 0.0, 0
+    for wall in load.get("walls") or []:
+        line = [[c * to_meters for c in point] for point in wall["line"]]
+        floor = float(wall["floor"]) * to_meters
+        top = sum(point[2] for point in line) / len(line)
+        height = top - floor
+        if height <= 1e-6:
+            missed += 1
+            continue
+        covered = line_members(structural, [line], tol=tol, band=band)
+        if not covered:
+            missed += 1
+            continue
+        supported = bool(wall.get("supported", True))
+        per_metre = height * WALL_SHARE[supported]
+        for member_id, part in covered.items():
+            force = forces.setdefault(member_id, [0.0, 0.0, 0.0])
+            for k in range(3):
+                force[k] += pressure[k] * per_metre * part
+            a, b = nodes[by_id[member_id].node_start], nodes[by_id[member_id].node_end]
+            total += math.sqrt(sum(v * v for v in pressure)) * per_metre * part * math.hypot(b[0] - a[0], b[1] - a[1])
+        for run in _member_runs(structural, covered, line):
+            panels.append(dict(run, floor=floor, supported=supported))
+
+    case = load.get("load_case_id", 1)
+    next_id = max([m.id for m in structural.member_loads] or [0]) + 1
+    ids = []
+    for member_id, force in sorted(forces.items(), key=lambda kv: str(kv[0])):
+        structural.member_loads.append(StructuralMemberLoad(
+            id=next_id, member_id=member_id, load_case_id=case, force=Vector(*force)))
+        ids.append(next_id)
+        next_id += 1
+    if ids:
+        walls = getattr(structural, "wall_loads", None)
+        if walls is None:  # a model serialised before wall loads existed
+            structural.wall_loads = walls = []
+        walls.append(StructuralWallLoad(
+            id=max([w.id for w in walls] or [0]) + 1, load_case_id=case, pressure=Vector(*pressure),
+            name=load.get("name"), panels=panels, member_load_ids=ids,
+            transfer_surface=bool(load.get("transfer_surface"))))
+    count = len(load.get("walls") or [])
+    name = load.get("name") or "LC {}".format(case)
+    report.append("Wall load {} kN/m2 ({}): {} of {} walls, {} members, {:.1f} kN to the beams{}".format(
+        [round(v, 3) for v in pressure], name, count - missed, count, len(forces), total,
+        "; RFEM: load transfer surfaces" if load.get("transfer_surface") else ""))
+    if missed:
+        report.append("  {} wall(s) without a beam along their top, or no height - NOT applied.".format(missed))
+    return {"walls": count - missed, "members": len(forces), "total": total}

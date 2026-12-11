@@ -302,3 +302,65 @@ def test_a_field_whose_members_do_not_join_is_no_surface():
     ends = {1: (1, 2), 2: (2, 3), 3: (3, 4), 4: (4, 1), 5: (9, 3)}
     assert closed_chain([1, 2, 3, 4], ends)
     assert not closed_chain([1, 5, 3, 4], ends)  # 5 starts at node 9, not at 2: an open outline
+
+
+def _wall_model(supported):
+    from compas.geometry import Point, Vector
+
+    from tekton_core.core.model import StructuralModel, StructuralNode, StructuralWallLoad
+
+    model = StructuralModel()
+    model.nodes = [StructuralNode(id=n, point=Point(4 * (n - 1), 0, 3)) for n in (1, 2, 3)]
+    model.members = [StructuralMember(id=m, node_start=m, node_end=m + 1, section_id=1) for m in (1, 2)]
+    model.wall_loads = [StructuralWallLoad(
+        id=1, load_case_id=9, pressure=Vector(0, 2.0, 0), member_load_ids=[7, 8], transfer_surface=True,
+        panels=[{"members": [1, 2], "nodes": [1, 2, 3], "floor": 0.0, "supported": supported}])]
+    return model
+
+
+class _RFEM:
+    """What the wall mapper reads back: the members' lines, nothing else yet."""
+
+    def get_object_list(self, query):
+        from types import SimpleNamespace
+
+        if type(query[0]).__name__ == "Member":
+            return [SimpleNamespace(no=1, line=11), SimpleNamespace(no=2, line=12)]
+        return []
+
+
+def _wall_mapper():
+    from types import SimpleNamespace
+
+    from tekton_dlubal.dlubal.mappers.mapper_loads import LoadMapper
+    from tekton_dlubal.dlubal.mappers.mapper_sets import WallTransferMapper
+
+    api = SimpleNamespace(structure_core=rfem.structure_core, types_for_lines=rfem.types_for_lines)
+    return WallTransferMapper(api, None, LoadMapper(rfem.structure_core, getattr(rfem, "loads", None)))
+
+
+def test_a_standing_wall_is_a_vertical_surface_on_the_beams_and_a_supported_foot():
+    mapper = _wall_mapper()
+    model = _wall_model(supported=True)
+    assert mapper.skipped_member_loads(model) == {7, 8}
+    objects = mapper.build(_RFEM(), model)
+    kinds = [type(o).__name__ for o in objects]
+    assert kinds.count("Node") == 2 and kinds.count("Line") == 3 and kinds.count("LineSupport") == 1
+    (surface,) = [o for o in objects if type(o).__name__ == "Surface"]
+    S = rfem.structure_core.Surface
+    assert surface.type == S.TYPE_LOAD_TRANSFER
+    assert list(surface.loaded_members) == [1, 2] and len(surface.loaded_lines) == 1
+    assert surface.load_transfer_direction == S.LOAD_TRANSFER_DIRECTION_IN_X
+    assert surface.input_axes_rotation_specification_type == S.INPUT_AXES_ROTATION_SPECIFICATION_TYPE_PARALLEL_TO_LINES
+    assert list(surface.boundary_lines)[:2] == [11, 12]
+    (load,) = [o for o in objects if type(o).__name__ == "SurfaceLoad"]
+    assert list(load.surfaces) == [surface.no]
+    feet = [o for o in objects if type(o).__name__ == "Node"]
+    assert {round(n.coordinate_3, 6) for n in feet} == {0.0}  # at the floor
+
+
+def test_a_hung_wall_has_a_free_foot():
+    objects = _wall_mapper().build(_RFEM(), _wall_model(supported=False))
+    (surface,) = [o for o in objects if type(o).__name__ == "Surface"]
+    assert list(surface.loaded_lines) == []
+    assert not any(type(o).__name__ == "LineSupport" for o in objects)
