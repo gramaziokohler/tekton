@@ -286,6 +286,12 @@ class StructuralModel:
     member_sets: List[StructuralMemberSet] = field(default_factory=list)
     area_loads: List[StructuralAreaLoad] = field(default_factory=list)
     results: Dict[int, StructuralResultSet] = field(default_factory=dict)
+    # The design code ("SIA", "EN") when the model brings no combinations of its
+    # own: the backend's combination wizard then makes them under that code (RFEM:
+    # SIA 260 | Timber). None: the code of the combinations, else EN.
+    design_code: Optional[str] = None
+    # The site's altitude above sea level, m: SIA 260's snow factors depend on it.
+    site_altitude: Optional[float] = None
     # Everything in the neutral model is SI: metres, kN, kNm. The source model's
     # unit is recorded so a translation can state what it converted from.
     source_units: str = "m"

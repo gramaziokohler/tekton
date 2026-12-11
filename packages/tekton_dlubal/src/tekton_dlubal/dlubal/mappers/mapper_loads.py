@@ -7,6 +7,8 @@ catalogue of its own.
 
 from google.protobuf import symbol_database
 
+from tekton_core.core.load_catalogue import CATEGORIES
+
 from tekton_dlubal.dlubal.conventions import force_to_dlubal
 from tekton_dlubal.dlubal.conventions import vector_to_dlubal
 
@@ -58,6 +60,25 @@ ACTION_CATEGORY_NAMES = {
     # no generic variable action under EN 1990 (IMPOSED_ACTION_Q is refused).
     "VARIABLE": "ACTION_CATEGORY_IMPOSED_LOADS_CATEGORY_A_DOMESTIC_RESIDENTIAL_AREAS_QI_A",
 }
+#: Where SIA 260 differs: RFEM's SIA wizard has one snow category, "Snow/Ice
+#: loads" (the HIL model of 2026-12-04 under SIA 260, set in RFEM's GUI); the
+#: altitude enters the psi factors (load_catalogue), not the category.
+SIA_ACTION_CATEGORY_NAMES = dict(
+    ACTION_CATEGORY_NAMES,
+    SNOW="ACTION_CATEGORY_SNOW_ICE_LOADS_QS",
+    SNOW_HIGH="ACTION_CATEGORY_SNOW_ICE_LOADS_QS",
+)
+ACTION_CATEGORIES = {"EN": ACTION_CATEGORY_NAMES, "SIA": SIA_ACTION_CATEGORY_NAMES}
+
+#: The catalogue's load-duration classes -> RFEM's. Only SIA load cases carry
+#: one in RFEM (SIA 265's k_mod); under EN 1990 the field does not exist there.
+LOAD_DURATIONS = {
+    "permanent": "LOAD_DURATION_PERMANENT",
+    "long-term": "LOAD_DURATION_LONG_TERM",
+    "medium-term": "LOAD_DURATION_MEDIUM_TERM",
+    "short-term": "LOAD_DURATION_SHORT_TERM",
+    "instantaneous": "LOAD_DURATION_INSTANTANEOUS",
+}
 
 
 
@@ -71,11 +92,19 @@ DESIGN_SITUATIONS = {
     "SLS_CHARACTERISTIC": (2, "DESIGN_SITUATION_TYPE_SLS_CHARACTERISTIC", "SLS characteristic (6.14b)"),
     "SLS_QUASI_PERMANENT": (3, "DESIGN_SITUATION_TYPE_SLS_QUASI_PERMANENT", "SLS quasi-permanent (6.16b)"),
 }
+#: The same under SIA 260 (the names RFEM's SIA wizard gives them).
+SIA_DESIGN_SITUATIONS = {
+    "ULS": (1, "DESIGN_SITUATION_TYPE_TYPE_2_FUNDAMENTAL", "ULS Type 2 - Fundamental"),
+    "SLS_CHARACTERISTIC": (2, "DESIGN_SITUATION_TYPE_SLS_RARE", "SLS - Rare"),
+    "SLS_QUASI_PERMANENT": (3, "DESIGN_SITUATION_TYPE_SLS_QUASI_PERMANENT", "SLS - Quasi-permanent"),
+}
+SITUATIONS = {"EN": DESIGN_SITUATIONS, "SIA": SIA_DESIGN_SITUATIONS}
 
 
-def design_situation_for(combination_type):
-    """(number, enum name, label) for a neutral combination type; unknown types count as ULS."""
-    return DESIGN_SITUATIONS.get((combination_type or "ULS").upper(), DESIGN_SITUATIONS["ULS"])
+def design_situation_for(combination_type, code="EN"):
+    """(number, enum name, label) for a neutral combination type under ``code``; unknown types count as ULS."""
+    situations = SITUATIONS.get((code or "EN").upper(), DESIGN_SITUATIONS)
+    return situations.get((combination_type or "ULS").upper(), situations["ULS"])
 
 
 
@@ -87,8 +116,11 @@ MIN_AREA_LOAD = 1e-3
 class LoadMapper:
     """Maps neutral load cases, loads and combinations to Dlubal objects."""
 
-    def __init__(self, Loc, Loads=None, numbering=None):
+    def __init__(self, Loc, Loads=None, numbering=None, code="EN"):
         self.Loc = Loc
+        #: The design code the model's combinations follow (load_catalogue.model_design_code):
+        #: RFEM's categories, design situations and load durations differ under it.
+        self.code = (code or "EN").upper()
         # NodalLoad/MemberLoad live in a different proto module than LoadCase.
         self.Loads = Loads
         self._load_id_counter = 1
@@ -123,14 +155,25 @@ class LoadMapper:
             action_category = self._action_category(load_case.action_category, load_case.id)
             if action_category is not None:
                 kwargs["action_category"] = action_category
+            duration = self._load_duration(load_case.action_category)
+            if duration is not None:
+                kwargs["load_duration"] = duration
 
             objects.append(self.Loc.LoadCase(**kwargs))
 
         return objects
 
+    def _load_duration(self, category):
+        """SIA 265's load duration of a case, from its category in the catalogue (None under EN, or unknown)."""
+        if self.code != "SIA" or not category:
+            return None
+        known = CATEGORIES.get(str(category).upper())
+        name = LOAD_DURATIONS.get(known.load_duration) if known else None
+        return self._enum(self.Loc.LoadCase, "load_duration", name) if name else None
+
     def _action_category(self, category, load_case_id=None):
         """Resolve a neutral action category to the RFEM enum, or None when there is no valid one."""
-        name = ACTION_CATEGORY_NAMES.get((category or "").upper())
+        name = ACTION_CATEGORIES.get(self.code, ACTION_CATEGORY_NAMES).get((category or "").upper())
         enum_type = self.Loc.LoadCase.DESCRIPTOR.fields_by_name["action_category"].enum_type
         value = enum_type.values_by_name.get(name) if name else None
         if value is None:
@@ -265,7 +308,7 @@ class LoadMapper:
         """
         wanted = {}
         for combination in combinations:
-            number, enum_name, label = design_situation_for(getattr(combination, "combination_type", "ULS"))
+            number, enum_name, label = design_situation_for(getattr(combination, "combination_type", "ULS"), self.code)
             wanted[number] = (enum_name, label)
         objects = []
         for number in sorted(wanted):
@@ -291,7 +334,7 @@ class LoadMapper:
             )
             for index, (load_case_id, factor) in enumerate(sorted(combination.factors.items()))
         ]
-        situation, _, _ = design_situation_for(getattr(combination, "combination_type", "ULS"))
+        situation, _, _ = design_situation_for(getattr(combination, "combination_type", "ULS"), self.code)
 
         return self.Loc.LoadCombination(
             no=combination.id,

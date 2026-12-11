@@ -124,3 +124,13 @@ def test_roundtrip_of_a_translated_model(tmp_path):
     assert len(loaded.members) == len(structural_model.members)
     assert len(loaded.sections) == len(structural_model.sections)
     assert loaded.members[0].source_element_id == structural_model.members[0].source_element_id
+
+
+def test_the_design_code_and_altitude_survive_json(tmp_path):
+    from tekton_core.core.model import StructuralModel
+
+    model = StructuralModel(design_code="SIA", site_altitude=528.0)
+    path = tmp_path / "model.json"
+    model.to_json(str(path))
+    loaded = StructuralModel.from_json(str(path))
+    assert (loaded.design_code, loaded.site_altitude) == ("SIA", 528.0)

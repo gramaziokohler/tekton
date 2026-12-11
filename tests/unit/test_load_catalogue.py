@@ -230,3 +230,11 @@ def test_the_code_travels_with_the_combinations():
     assert design_code("SIA - SIA 260:2013").key == "SIA"
     with pytest.raises(ValueError):
         design_code("ACI")
+
+
+def test_the_model_s_own_code_counts_without_combinations():
+    from tekton_core.core.load_catalogue import model_design_code
+    from types import SimpleNamespace
+
+    assert model_design_code(SimpleNamespace(load_combinations=[], design_code="sia")) == "SIA"
+    assert model_design_code(SimpleNamespace(load_combinations=[])) == "EN"

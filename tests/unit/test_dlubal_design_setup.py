@@ -40,11 +40,27 @@ class ApplicationStub:
             self.objects[(type(obj).__name__, obj.no)] = obj
 
     def get_base_data(self, **_):
-        return self.base
+        copy = rfem.BaseData()  # a fresh message per call, as over gRPC
+        copy.CopyFrom(self.base)
+        return copy
+
+    #: how RFEM treats the combination wizard's edition: "accept" it, "needs_group" (drop it
+    #: unless the group is already in place, as seen live 2026-12-08), or "refuse" it always
+    standard_behaviour = "accept"
 
     def set_base_data(self, *, base_data, **_):
         self.calls.append("set_base_data")
-        self.base = base_data
+        before = self.base.standards.combination_wizard_standard
+        group_before = self.base.standards.combination_wizard_standard_group
+        self.base = rfem.BaseData()
+        self.base.CopyFrom(base_data)
+        refused = self.standard_behaviour == "refuse" or (
+            self.standard_behaviour == "needs_group"
+            and self.base.standards.combination_wizard_standard_group != group_before)
+        if refused:
+            self.base.standards.combination_wizard_standard = before
+            return ["combination_wizard_standard: skipped"]
+        return []
 
     def create_object(self, obj, **_):
         key = (type(obj).__name__, obj.no)
@@ -137,3 +153,113 @@ def test_wrong_wizard_standard_is_reported_with_the_gui_step():
 
     assert report["design_situation_active_for_timber"] is False
     assert "Basis + Holz" in report["warning"]
+
+
+# --- the classification add-on under the model's code ---------------------------
+
+def test_classification_under_sia_sets_the_sia_260_wizard_standard():
+    """Without it a push stays under EN 1990 and RFEM refuses SIA's categories and situations."""
+    from tekton_dlubal.dlubal.design_setup import set_classification
+
+    app = ApplicationStub()
+    assert set_classification(Conn(app), "SIA") is True
+
+    standards = rfem.BaseData.Standards
+    name = standards.CombinationWizardStandard.Name(app.base.standards.combination_wizard_standard)
+    assert "SIA_260" in name
+    group = standards.CombinationWizardStandardGroup.Name(app.base.standards.combination_wizard_standard_group)
+    assert group == "COMBINATION_WIZARD_SIA_260_TIMBER_STANDARD_GROUP"  # the edition alone did not take, 8 Dec
+    assert app.base.addons.combination_wizard_and_classification_active
+    assert not app.base.combinations_settings.combination_wizard_active
+    assert app.calls == ["set_base_data"]  # one write, then one read back
+
+
+def test_classification_writes_the_edition_again_once_the_group_is_in_place():
+    from tekton_dlubal.dlubal.design_setup import set_classification
+
+    app = ApplicationStub()
+    app.standard_behaviour = "needs_group"
+    assert set_classification(Conn(app), "SIA") is True
+
+    name = rfem.BaseData.Standards.CombinationWizardStandard.Name(app.base.standards.combination_wizard_standard)
+    assert "SIA_260_TIMBER" in name
+    assert app.calls == ["set_base_data", "set_base_data"]
+
+
+def test_classification_stops_when_rfem_keeps_refusing_the_standard():
+    from tekton_dlubal.dlubal.design_setup import set_classification
+
+    app = ApplicationStub()
+    app.standard_behaviour = "refuse"
+    with pytest.raises(RuntimeError, match="did not accept the SIA combination standard.*Standards I"):
+        set_classification(Conn(app), "SIA")
+
+
+def test_classification_already_under_sia_writes_nothing():
+    from tekton_dlubal.dlubal.design_setup import set_classification
+
+    app = ApplicationStub(wizard_standard="COMBINATION_WIZARD_NATIONAL_ANNEX_AND_EDITION_SIA_260_TIMBER_SIA_260_2013_08_STANDARD")
+    app.base.standards.combination_wizard_standard_group = (
+        rfem.BaseData.Standards.CombinationWizardStandardGroup.Value("COMBINATION_WIZARD_SIA_260_TIMBER_STANDARD_GROUP"))
+    app.base.addons.combination_wizard_and_classification_active = True
+
+    assert set_classification(Conn(app), "SIA") is False
+    assert "set_base_data" not in app.calls
+
+
+def test_classification_under_en_leaves_the_standard_alone():
+    from tekton_dlubal.dlubal.design_setup import set_classification
+
+    app = ApplicationStub()
+    before = app.base.standards.combination_wizard_standard
+    set_classification(Conn(app), "EN")
+
+    assert app.base.standards.combination_wizard_standard == before
+
+
+# --- RFEM's wizard makes the combinations -----------------------------------------
+
+def test_wizard_route_switches_the_wizard_on_and_sets_the_altitude():
+    from tekton_dlubal.dlubal.design_setup import set_classification
+
+    app = ApplicationStub()
+    assert set_classification(Conn(app), "SIA", wizard=True, altitude=528) is True
+    assert app.base.combinations_settings.combination_wizard_active
+    assert app.base.location.altitude == 528
+
+
+def test_wizard_route_makes_the_four_sia_situations_and_generates():
+    from tekton_dlubal.dlubal.design_setup import generate_wizard_combinations
+
+    app = ApplicationStub()
+    assert generate_wizard_combinations(Conn(app), "SIA") == 4
+    wizard = app.objects[("CombinationWizard", 1)]
+    assert wizard.generate_combinations == rfem.loading.CombinationWizard.GenerateCombinations.GENERATE_COMBINATIONS_LOAD_COMBINATIONS
+    types = rfem.loading.DesignSituation.DesignSituationType
+    names = [types.Name(app.objects[("DesignSituation", n)].design_situation_type) for n in (1, 2, 3, 4)]
+    assert names == ["DESIGN_SITUATION_TYPE_TYPE_2_FUNDAMENTAL", "DESIGN_SITUATION_TYPE_SLS_RARE",
+                     "DESIGN_SITUATION_TYPE_SLS_FREQUENT", "DESIGN_SITUATION_TYPE_SLS_QUASI_PERMANENT"]
+    assert all(app.objects[("DesignSituation", n)].combination_wizard == 1 for n in (1, 2, 3, 4))
+    assert app.calls[-1] == "generate_combinations"
+
+
+def test_sia_design_on_the_wizard_route_uses_a_moisture_class_and_keeps_the_sia_situations():
+    from types import SimpleNamespace
+
+    from tekton_dlubal.dlubal.design_setup import generate_wizard_combinations
+
+    app = ApplicationStub(wizard_standard="COMBINATION_WIZARD_NATIONAL_ANNEX_AND_EDITION_SIA_260_TIMBER_SIA_260_2013_08_STANDARD")
+    generate_wizard_combinations(Conn(app), "SIA")
+    model = Model()
+    model.load_combinations, model.design_code = [], "SIA"
+    report = setup_timber_design(Conn(app), model)
+
+    moisture = app.objects[("TimberMoistureClass", 1)]
+    assert moisture.moisture_class == rfem.timber_design.TimberMoistureClass.MoistureClass.MOISTURE_CLASS_1
+    assert ("TimberServiceClass", 1) not in app.objects
+    assert app.objects[("TimberDesignSlsConfiguration", 1)].assigned_to_all_members
+    types = rfem.loading.DesignSituation.DesignSituationType
+    assert types.Name(app.objects[("DesignSituation", 1)].design_situation_type) == "DESIGN_SITUATION_TYPE_TYPE_2_FUNDAMENTAL"
+    assert all(app.objects[("DesignSituation", n)].active_for_timber_design for n in (1, 2, 3, 4))
+    assert report["combinations"] == "RFEM's wizard (SIA)"
+    assert "warning" not in report

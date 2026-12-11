@@ -133,9 +133,12 @@ def design_code(key):
 
 
 def model_design_code(model):
-    """The code a model's combinations follow ("EN" when it has none or they say nothing).
-    Mixed codes are refused: one model is checked against one standard."""
+    """The code a model follows: its own ``design_code``, else its combinations' ("EN" when it
+    has neither). Mixed codes are refused: one model is checked against one standard."""
     codes = {str(getattr(c, "design_code", "EN") or "EN").upper() for c in getattr(model, "load_combinations", None) or []}
+    own = getattr(model, "design_code", None)
+    if own:
+        codes.add(str(own).upper())
     if len(codes) > 1:
         raise ValueError("the combinations follow different codes: {}".format(", ".join(sorted(codes))))
     return codes.pop() if codes else "EN"

@@ -249,7 +249,8 @@ def api_request_estimate(structural_model, load_cases=None, calculate=True, desi
     ``{"push", "read", "total"}``.
 
     Push (``DlubalImporter.run``): find and activate our model 2, plus 2 when it
-    has to be created; clear it 1; with combinations the SIA/EN classification 2
+    has to be created; clear it 1; with combinations the SIA/EN classification 3
+    (read, write, read back)
     and one design situation per kind of combination; the objects in one batch 1;
     load transfer surfaces 2; each material a library grade is overwritten for
     (BU-SSH40h over GL28h) 2. Read (``DlubalResultReader.read``): select the
@@ -264,7 +265,9 @@ def api_request_estimate(structural_model, load_cases=None, calculate=True, desi
     combinations = list(getattr(structural_model, "load_combinations", None) or [])
     push = 2 + 2 + 1  # find/activate (+ create, counted), clear
     if combinations:
-        push += 2 + len({str(getattr(c, "combination_type", "ULS")).upper() for c in combinations})
+        push += 3 + len({str(getattr(c, "combination_type", "ULS")).upper() for c in combinations})
+    elif getattr(structural_model, "design_code", None):
+        push += 3 + 1 + 4 + 1  # classification; RFEM's wizard, its 4 design situations, generate
     push += 1  # the batch
     if any(getattr(a, "transfer_surface", False) for a in getattr(structural_model, "area_loads", None) or []):
         push += 2

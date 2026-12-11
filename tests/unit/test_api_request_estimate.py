@@ -17,8 +17,8 @@ def _model(cases=8, kinds=("ULS", "ULS", "SLS_CHARACTERISTIC", "SLS_QUASI_PERMAN
 
 
 def test_the_push_counts_classification_situations_batch_and_transfer_surfaces():
-    # model 4, clear 1, classification 2 + 3 kinds of combination, batch 1, transfer surfaces 2
-    assert api_request_estimate(_model(), calculate=False)["push"] == 4 + 1 + 2 + 3 + 1 + 2
+    # model 4, clear 1, classification 3 (read, write, read back) + 3 kinds of combination, batch 1, transfer surfaces 2
+    assert api_request_estimate(_model(), calculate=False)["push"] == 4 + 1 + 3 + 3 + 1 + 2
 
 
 def test_reading_back_is_five_per_loading_after_select_and_calculate():
@@ -44,3 +44,9 @@ def test_the_footer_only_for_backends_that_use_the_api():
     assert api_request_footer(_model(), "rfem").startswith("~") and api_request_footer(_model(), "rfem").endswith("API req.")
     assert api_request_footer(_model(), "opensees") is None
     assert api_request_footer(_model(), "saf") is None
+
+
+def test_rfem_s_wizard_route_counts_classification_wizard_situations_and_generation():
+    model = _model(8, kinds=(), transfer=False)
+    model.design_code = "SIA"  # no combinations of its own: RFEM's wizard makes them
+    assert api_request_estimate(model, calculate=False)["push"] == 4 + 1 + (3 + 1 + 4 + 1) + 1

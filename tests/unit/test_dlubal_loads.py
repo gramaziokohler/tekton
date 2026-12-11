@@ -184,3 +184,46 @@ def test_a_category_without_an_equivalent_is_left_unset_and_recorded(mapper):
 
     assert case.action_category == 0
     assert mapper.unmapped_categories == [(7, "SEISMIC")]
+
+
+# --- SIA 260 -----------------------------------------------------------------------
+
+def _names(message, field, values):
+    enum_type = message.DESCRIPTOR.fields_by_name[field].enum_type
+    return [enum_type.values_by_number[v].name for v in values]
+
+
+def test_sia_combinations_go_into_sia_design_situations():
+    """The names RFEM's SIA 260 wizard uses (the HIL model of 4 Dec), not EN 1990's 6.10 / 6.14b / 6.16b."""
+    mapper = LoadMapper(rfem.loading, Loads=rfem.loads, code="SIA")
+    combinations = [
+        LoadCombination(id=1, name="ULS", factors={1: 1.35}, combination_type="ULS"),
+        LoadCombination(id=2, name="rare", factors={1: 1.0}, combination_type="SLS_CHARACTERISTIC"),
+        LoadCombination(id=3, name="qp", factors={1: 1.6}, combination_type="SLS_QUASI_PERMANENT"),
+    ]
+    situations = mapper.map_design_situations(combinations)
+
+    assert [s.no for s in situations] == [1, 2, 3]
+    assert _names(rfem.loading.DesignSituation, "design_situation_type", [s.design_situation_type for s in situations]) == [
+        "DESIGN_SITUATION_TYPE_TYPE_2_FUNDAMENTAL", "DESIGN_SITUATION_TYPE_SLS_RARE", "DESIGN_SITUATION_TYPE_SLS_QUASI_PERMANENT"]
+    assert [mapper.map_load_combination(c).design_situation for c in combinations] == [1, 2, 3]
+
+
+def test_sia_snow_is_snow_ice_loads_and_cases_carry_their_duration():
+    mapper = LoadMapper(rfem.loading, Loads=rfem.loads, code="SIA")
+    cases = mapper.map_load_cases([
+        StructuralLoadCase(id=1, name="G", action_category="PERMANENT", self_weight=True),
+        StructuralLoadCase(id=2, name="Q", action_category="H"),
+        StructuralLoadCase(id=3, name="S", action_category="SNOW"),
+    ])[1:]
+
+    assert _names(rfem.loading.LoadCase, "action_category", [c.action_category for c in cases])[2] == \
+        "ACTION_CATEGORY_SNOW_ICE_LOADS_QS"
+    assert _names(rfem.loading.LoadCase, "load_duration", [c.load_duration for c in cases]) == [
+        "LOAD_DURATION_PERMANENT", "LOAD_DURATION_SHORT_TERM", "LOAD_DURATION_SHORT_TERM"]
+
+
+def test_en_cases_carry_no_duration(mapper):
+    case = mapper.map_load_cases([StructuralLoadCase(id=1, name="G", action_category="PERMANENT")])[1]
+
+    assert case.load_duration == 0
