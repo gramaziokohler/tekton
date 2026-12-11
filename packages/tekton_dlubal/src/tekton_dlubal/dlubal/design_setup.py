@@ -125,7 +125,7 @@ def create_or_update(application, obj):
 
 
 def setup_timber_design(conn, structural_model, service_class=1, stability=False,
-                        analysis_settings_no=1, wizard_no=1, design_situation_no=1):
+                        analysis_settings_no=1, wizard_no=1, design_situation_no=1, member_sets=None):
     """Activate and configure the timber design add-on for the pushed model.
 
     Parameters
@@ -140,6 +140,12 @@ def setup_timber_design(conn, structural_model, service_class=1, stability=False
         Run RFEM's buckling / lateral-torsional checks. Off until WP1c
         supplies effective lengths - with the check on and no lengths the
         add-on fails silently.
+    member_sets : list of int, optional
+        RFEM numbers of the member sets to design - the continuous ones, a
+        beam made of several members. Group sets only gather members for
+        selection; designing them would check those members twice and run
+        stability over the whole group as if it were one beam. ``None``
+        keeps RFEM's "all member sets".
 
     Returns
     -------
@@ -188,11 +194,15 @@ def setup_timber_design(conn, structural_model, service_class=1, stability=False
         report["service_class_object"] = create_or_update(app, ServiceClass(
             no=1, name="Service class {}".format(service_class), members=timber_members,
             service_class=getattr(ServiceClass.ServiceClass, "SERVICE_CLASS_{}".format(int(service_class)))))
+    assignment = {"assigned_to_all_members": True}
+    if member_sets is not None:
+        assignment.update(assigned_to_all_member_sets=False, assigned_to_member_sets=list(member_sets))
+        report["member_sets"] = len(assignment["assigned_to_member_sets"])
     SlsConfiguration = api.timber_design_objects.TimberDesignSlsConfiguration
-    report["sls_configuration"] = create_or_update(app, SlsConfiguration(no=1, name="SLS", assigned_to_all_members=True))
+    report["sls_configuration"] = create_or_update(app, SlsConfiguration(no=1, name="SLS", **assignment))
 
     UlsConfiguration = api.timber_design_objects.TimberDesignUlsConfiguration
-    report["uls_configuration"] = create_or_update(app, UlsConfiguration(no=1, name="ULS", assigned_to_all_members=True))
+    report["uls_configuration"] = create_or_update(app, UlsConfiguration(no=1, name="ULS", **assignment))
     # The stability switch lives in the EC5 settings tree, which only exists
     # once RFEM has made the object - so read it back and update.
     if code == "EN":
