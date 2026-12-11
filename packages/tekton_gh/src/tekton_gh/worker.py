@@ -271,6 +271,8 @@ def api_request_estimate(structural_model, load_cases=None, calculate=True, desi
     push += 1  # the batch
     if any(getattr(a, "transfer_surface", False) for a in getattr(structural_model, "area_loads", None) or []):
         push += 2
+    if any(getattr(w, "transfer_surface", False) for w in getattr(structural_model, "wall_loads", None) or []):
+        push += 6  # members, lines, nodes, surfaces, line supports read; the batch
     push += 2 * len(_overwritten_materials(structural_model))
     read = 0
     if calculate:

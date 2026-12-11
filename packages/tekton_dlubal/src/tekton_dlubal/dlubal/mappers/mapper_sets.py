@@ -272,3 +272,181 @@ class LoadTransferMapper:
             obj.surfaces.extend(surface_numbers)
             out.append(obj)
         return out
+
+
+class WallTransferMapper:
+    """Wall loads (:class:`~tekton_core.core.model.StructuralWallLoad`) as vertical RFEM load
+    transfer surfaces, one per wall panel: the wind on a facade that is not modelled.
+
+    A panel's top is the beam members it hangs on (their lines), its foot a line at the floor
+    under their end nodes, its sides lines between them; new nodes at the foot. The surface
+    hands its load one way, vertically (its x along a side line): to the members on top and,
+    where the foot stands on the floor (``supported``), to the foot line with a line support -
+    the floor's share, the reaction into the building below. A hung panel's foot is free: the
+    members take all of it. A panel spans its members' full lengths.
+
+    Runs after the members exist, as :class:`LoadTransferMapper`; a panel that cannot be built
+    (a member without its line) keeps member loads.
+    """
+
+    def __init__(self, api, numbering, load_mapper):
+        self.api = api
+        self.numbering = numbering
+        self.load_mapper = load_mapper
+        if numbering is None:
+            from tekton_dlubal.dlubal.numbering import Numbering
+
+            numbering = Numbering()
+        self.numbering = numbering
+        self.report = {"surfaces": 0, "supported": 0, "panels_as_member_loads": 0}
+        self._counters = {}
+        self._lines = {}  # frozenset of two node numbers -> line number
+        self._feet = {}  # (top node id, floor) -> node number
+
+    def wanted(self, structural_model):
+        return [w for w in getattr(structural_model, "wall_loads", None) or [] if getattr(w, "transfer_surface", False)]
+
+    def skipped_member_loads(self, structural_model):
+        """Member load ids that the load transfer surfaces replace."""
+        out = set()
+        for wall in self.wanted(structural_model):
+            out.update(wall.member_load_ids)
+        return out
+
+    def _number(self, category, key):
+        """A stable number from the push's map; without one, the next free after RFEM's own."""
+        if getattr(self.numbering, "map", None) is not None:
+            return self.numbering.map.number_for(category, key)
+        self._counters[category] = self._counters.get(category, 0) + 1
+        return self._counters[category]
+
+    def build(self, application, structural_model):
+        """The surfaces, their new nodes, lines and line supports, and the loads, for every wall
+        load asking for them. Returns RFEM objects."""
+        from compas.geometry import Vector
+
+        from tekton_core.core.model import StructuralMemberLoad
+        from tekton_core.core.load_distribution import WALL_SHARE
+
+        walls = self.wanted(structural_model)
+        if not walls:
+            return []
+        core = self.api.structure_core
+        line_of = {m.no: m.line for m in application.get_object_list([core.Member()])}
+        existing_lines = [line.no for line in application.get_object_list([core.Line()])]
+        self._next_line = max(existing_lines + list(line_of.values()) + [0]) + 1
+        self._counters = {
+            "node": max([n.no for n in application.get_object_list([core.Node()])] + [0]),
+            "surface": max([s.no for s in application.get_object_list([core.Surface()])] + [0]),
+            "line_support": max([s.no for s in application.get_object_list([self.api.types_for_lines.LineSupport()])]
+                                + [0]),
+        }
+        points = {n.id: n.point for n in structural_model.nodes}
+
+        made = {}  # panel key -> surface number
+        objects, fallback = [], []
+        for wall in walls:
+            numbers = []
+            for panel in wall.panels:
+                key = "wall:{}:{:.3f}:{}".format(
+                    "-".join(str(m) for m in panel["members"]), panel["floor"], "on" if panel["supported"] else "free")
+                if key not in made:
+                    no = self._panel(panel, key, points, line_of, objects)
+                    if no is None:
+                        fallback.append((wall, panel))
+                        continue
+                    made[key] = no
+                numbers.append(made[key])
+            if numbers and max(abs(float(v)) for v in wall.pressure) >= 1e-3:
+                objects.extend(self._surface_loads(wall, numbers))
+
+        # A panel kept as member loads: its members' share, as the neutral model has it.
+        for wall, panel in fallback:
+            self.report["panels_as_member_loads"] += 1
+            top = sum(points[n][2] for n in panel["nodes"]) / len(panel["nodes"])
+            per_metre = (top - panel["floor"]) * WALL_SHARE[bool(panel["supported"])]
+            p = wall.pressure
+            for member_id in panel["members"]:
+                load = StructuralMemberLoad(id=0, member_id=member_id, load_case_id=wall.load_case_id,
+                                            force=Vector(p[0] * per_metre, p[1] * per_metre, p[2] * per_metre))
+                objects.extend(self.load_mapper.map_member_load(load))
+        return objects
+
+    def _line(self, a, b, objects):
+        """The line between two node numbers, made once."""
+        key = frozenset((a, b))
+        if key not in self._lines:
+            self._lines[key] = self._next_line
+            objects.append(self.api.structure_core.Line(no=self._next_line, definition_nodes=[a, b],
+                                                        type="TYPE_POLYLINE"))
+            self._next_line += 1
+        return self._lines[key]
+
+    def _foot(self, node_id, floor, points, objects):
+        """The node under a top node at the floor, made once."""
+        from compas.geometry import Point
+
+        from tekton_dlubal.dlubal.conventions import point_to_dlubal
+
+        key = (str(node_id), round(float(floor), 3))
+        if key not in self._feet:
+            no = self._number("node", "wall-foot:{}:{:.3f}".format(*key))
+            top = points[node_id]
+            x, y, z = point_to_dlubal(Point(top[0], top[1], float(floor)))
+            objects.append(self.api.structure_core.Node(no=no, coordinate_1=x, coordinate_2=y, coordinate_3=z))
+            self._feet[key] = no
+        return self._feet[key]
+
+    def _panel(self, panel, key, points, line_of, objects):
+        """One panel's surface, its foot and sides (and the foot's support): its number, or None."""
+        members, nodes = panel["members"], panel["nodes"]
+        tops = [line_of.get(self.numbering.member(m)) for m in members]
+        if not members or len(nodes) != len(members) + 1 or not all(tops) or not all(n in points for n in nodes):
+            return None
+        first, last = self.numbering.node(nodes[0]), self.numbering.node(nodes[-1])
+        foot_first = self._foot(nodes[0], panel["floor"], points, objects)
+        foot_last = self._foot(nodes[-1], panel["floor"], points, objects)
+        side_last = self._line(last, foot_last, objects)
+        bottom = self._line(foot_last, foot_first, objects)
+        side_first = self._line(foot_first, first, objects)
+        supported = bool(panel["supported"])
+        if supported:
+            T = self.api.types_for_lines
+            objects.append(T.LineSupport(
+                no=self._number("line_support", key), lines=[bottom], user_defined_name_enabled=True,
+                name="Facade foot (wind)", spring_x=float("inf"), spring_y=float("inf"), spring_z=float("inf"),
+                rotational_restraint_x=0.0, rotational_restraint_y=0.0, rotational_restraint_z=0.0))
+            self.report["supported"] += 1
+        no = self._number("surface", key)
+        objects.append(self._surface(no, tops + [side_last, bottom, side_first], [self.numbering.member(m) for m in members],
+                                     [bottom] if supported else [], side_first))
+        self.report["surfaces"] += 1
+        return no
+
+    def _surface(self, no, boundary_lines, loaded_members, loaded_lines, side_line):
+        S = self.api.structure_core.Surface
+        enum = lambda field, name: S.DESCRIPTOR.fields_by_name[field].enum_type.values_by_name[name].number  # noqa: E731
+        return S(
+            no=no,
+            type=enum("type", "TYPE_LOAD_TRANSFER"),
+            geometry=enum("geometry", "GEOMETRY_PLANE"),
+            boundary_lines=boundary_lines,
+            # one way, vertically: the surface's x along a side line (floor to beam)
+            load_transfer_direction=enum("load_transfer_direction", "LOAD_TRANSFER_DIRECTION_IN_X"),
+            load_distribution=enum("load_distribution", "LOAD_DISTRIBUTION_UNIFORM"),
+            loaded_members=loaded_members,
+            loaded_lines=loaded_lines,
+            is_surface_weight_enabled=False,
+            has_input_axes_rotation=True,
+            input_axes_rotation_specification_type=enum(
+                "input_axes_rotation_specification_type", "INPUT_AXES_ROTATION_SPECIFICATION_TYPE_PARALLEL_TO_LINES"),
+            input_axes_lines=[side_line],
+            input_axes_axis=enum("input_axes_axis", "INPUT_AXES_AXIS_X"),
+        )
+
+    def _surface_loads(self, wall, numbers):
+        """One surface load per pressure component on the wall's surfaces, in global directions."""
+        from tekton_core.core.model import StructuralSurfaceLoad
+
+        load = StructuralSurfaceLoad(id=0, surface_id=None, load_case_id=wall.load_case_id, pressure=wall.pressure)
+        return self.load_mapper.map_surface_load(load, surfaces=numbers)

@@ -366,3 +366,39 @@ def test_a_one_way_field_puts_no_load_on_the_girders_along_the_span():
     apply_area_load(model, {"pressure": (0, 0, -1), "load_case_id": 1, "span": "x"})
     loaded = {l.member_id for l in model.member_loads}
     assert loaded == {2, 4}  # the two sides across x; none on 1 and 3, not even a zero
+
+
+def _beam_line():
+    from tekton_core.core.model import StructuralMember, StructuralModel, StructuralNode
+
+    model = StructuralModel()
+    model.nodes = [StructuralNode(id=1, point=Point(0, 0, 3)), StructuralNode(id=2, point=Point(4, 0, 3)),
+                   StructuralNode(id=3, point=Point(8, 0, 3))]
+    model.members = [StructuralMember(id=1, node_start=2, node_end=1, section_id=1),  # drawn backwards
+                     StructuralMember(id=2, node_start=2, node_end=3, section_id=1)]
+    return model
+
+
+def test_a_standing_wall_hands_half_its_wind_to_the_beam_over_it():
+    from tekton_core.core.load_distribution import apply_wall_load, wall_load_specs
+
+    model = _beam_line()
+    walls = [{"line": [(0, 0, 3), (8, 0, 3)], "floor": 0.0, "supported": True}]
+    (spec,) = wall_load_specs(walls, [(0, 2.0, 0)], [None], transfer=True)
+    info = apply_wall_load(model, spec)
+    assert {l.member_id: l.force.y for l in model.member_loads} == {1: pytest.approx(3.0), 2: pytest.approx(3.0)}
+    assert info["total"] == pytest.approx(24.0)  # 2 kN/m2 x 8 m x 3 m, half to the beam
+    (wall,) = model.wall_loads
+    assert wall.transfer_surface and wall.member_load_ids == [1, 2]
+    assert wall.panels == [{"members": [1, 2], "nodes": [1, 2, 3], "floor": 0.0, "supported": True}]
+
+
+def test_a_hung_wall_hands_all_of_it_to_the_beam():
+    from tekton_core.core.load_distribution import apply_wall_load, wall_load_specs
+
+    model = _beam_line()
+    walls = [{"line": [(0, 0, 3), (4, 0, 3)], "floor": 1.0, "supported": False}]
+    (spec,) = wall_load_specs(walls, [(0, -1.0, 0)], [None])
+    apply_wall_load(model, spec)
+    assert {l.member_id: l.force.y for l in model.member_loads} == {1: pytest.approx(-2.0)}
+    assert model.wall_loads[0].panels[0]["supported"] is False

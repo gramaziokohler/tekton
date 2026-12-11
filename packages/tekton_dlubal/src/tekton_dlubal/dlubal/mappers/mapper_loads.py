@@ -251,7 +251,7 @@ class LoadMapper:
             )
         return loads
 
-    def map_surface_load(self, surface_load):
+    def map_surface_load(self, surface_load, surfaces=None):
         """Map a uniform pressure on a plate.
 
         Same shape as the member load - RFEM applies a magnitude along one
@@ -285,7 +285,7 @@ class LoadMapper:
             loads.append(
                 self.Loads.SurfaceLoad(
                     no=self._next_id(),
-                    surfaces=[self.numbering.surface(surface_load.surface_id)],
+                    surfaces=list(surfaces) if surfaces is not None else [self.numbering.surface(surface_load.surface_id)],
                     load_case=surface_load.load_case_id,
                     load_type=load_type,
                     load_distribution=distribution,
