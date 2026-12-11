@@ -122,6 +122,19 @@ def test_single_members_get_no_member_set():
     assert structural.member_sets == []
 
 
+def test_member_group_becomes_one_group_set_beside_the_continuous_ones():
+    model = _portal(girder_set="girder-1")
+    for beam in model.elements():
+        beam.attributes["member_group"] = "Columns" if beam.attributes["category"] == "vcolumn" else "Beams x"
+    structural = TimberToStructural().translate(model)
+    groups = {s.name: s for s in structural.member_sets if s.set_type == "group"}
+    assert sorted(groups) == ["Beams x", "Columns"]
+    assert len(groups["Columns"].member_ids) == 3  # single members too
+    assert len(groups["Beams x"].member_ids) == 2
+    continuous = [s for s in structural.member_sets if s.set_type == "continuous"]
+    assert len(continuous) == 1 and set(continuous[0].member_ids) == set(groups["Beams x"].member_ids)
+
+
 def test_member_sets_survive_serialisation(tmp_path):
     structural = TimberToStructural().translate(_portal(girder_set="g"))
     path = str(tmp_path / "model.json")

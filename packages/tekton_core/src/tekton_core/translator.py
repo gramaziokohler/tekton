@@ -280,6 +280,7 @@ class TimberToStructural:
         #: carry the first model's ids into it.
         self._member_ids = set()
         self._set_keys = {}
+        self._group_keys = {}
         self._set_ids = set()
         #: Assumptions and anomalies recorded during the last translate().
         self.report = []
@@ -363,6 +364,7 @@ class TimberToStructural:
         # fail outright on the "Rigid" section.
         self._member_ids = set()
         self._set_keys = {}
+        self._group_keys = {}
         self._set_ids = set()
         self.sections_library = SectionLibrary()
         self.thicknesses_library = ThicknessLibrary()
@@ -540,6 +542,9 @@ class TimberToStructural:
                 )
             )
             self._set_keys.setdefault(set_key, []).append(model.members[-1].id)
+            group = (getattr(beam, "attributes", {}) or {}).get("member_group")
+            if group:
+                self._group_keys.setdefault(str(group), []).append(model.members[-1].id)
 
     def _add_member_sets(self, model):
         """One member set per physical member that the analysis split into several.
@@ -548,9 +553,12 @@ class TimberToStructural:
         (a girder modelled in pieces) - form one set: "continuous" when they
         chain end to end, else "group". Single members get none, as in an
         engineer's model. Ids follow the key, so a set keeps its id across runs.
+
+        Besides, one "group" set per ``attributes["member_group"]`` name, with
+        the members of every beam that names it, single ones included: a
+        handle to select the group in RFEM and change its section or hinges
+        at once. A member is then in its continuous set and in its group.
         """
-        if not self._set_keys:
-            return
         by_id = {m.id: m for m in model.members}
         made = {"continuous": 0, "group": 0}
         for key, member_ids in sorted(self._set_keys.items(), key=lambda kv: str(kv[0])):
@@ -566,6 +574,17 @@ class TimberToStructural:
                 member_ids=[m.id for m in (ordered or members)],
                 set_type=set_type,
                 source_element_id=str(key),
+            ))
+        for name, member_ids in sorted(self._group_keys.items()):
+            members = [i for i in member_ids if i in by_id]  # zero-length ones are gone
+            if not members:
+                continue
+            made["group"] += 1
+            model.member_sets.append(StructuralMemberSet(
+                id=_unique_id(self._set_ids, "member_group", name),
+                name=name,
+                member_ids=members,
+                set_type="group",
             ))
         if made["continuous"] or made["group"]:
             self.report.append("member sets: {} continuous, {} group".format(made["continuous"], made["group"]))
