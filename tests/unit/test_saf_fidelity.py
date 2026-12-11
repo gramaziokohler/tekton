@@ -1,8 +1,9 @@
 """What a SAF export cannot carry, it has to say out loud.
 
-The exporter writes seven sheets: materials, sections, nodes, members, point
-supports, a load group and load cases. It does not write member hinges, it
-hardcodes `It = 0.0`, and it writes load *cases* without the loads in them.
+The exporter writes materials, sections, nodes, members (tapered ones through a
+varying definition), point supports, load groups, load cases, combinations and
+the member loads. It does not write member hinges, surfaces, line supports, or
+point and surface loads.
 
 That combination is the one genuinely dangerous shape in this project: the file
 opens cleanly in any SAF tool, carries our geometry and our member names, and
@@ -95,21 +96,26 @@ def test_a_spring_release_is_refused_too():
     assert fidelity_report(model).refuses
 
 
-def test_loads_are_a_warning_not_a_refusal():
-    """An empty load case is visible on sight; a rigid frame is not."""
+def test_member_loads_are_written_so_no_warning():
     model = _model()
     model.load_cases.append(StructuralLoadCase(id=1, name="G"))
     model.member_loads.append(StructuralMemberLoad(id=1, member_id=1, load_case_id=1))
 
+    assert fidelity_report(model).warnings == []
+
+
+def test_point_loads_are_a_warning_not_a_refusal():
+    """An empty load case is visible on sight; a rigid frame is not."""
+    from tekton_core.core.model import StructuralPointLoad
+
+    model = _model()
+    model.load_cases.append(StructuralLoadCase(id=1, name="G"))
+    model.point_loads.append(StructuralPointLoad(id=1, node_id=2, load_case_id=1))
+
     report = fidelity_report(model)
 
     assert report.refuses == []
-    assert any("load" in warning.lower() for warning in report.warnings)
-
-
-def test_torsion_is_always_a_warning():
-    """`It = 0.0` is hardcoded, so every export loses it."""
-    assert any("torsion" in w.lower() for w in fidelity_report(_model()).warnings)
+    assert any("point" in warning.lower() for warning in report.warnings)
 
 
 def test_surfaces_are_a_refusal():
@@ -197,20 +203,24 @@ def test_the_refusal_can_be_overridden_deliberately():
     assert os.path.isfile(path)
 
 
-def test_warnings_do_not_block_an_export():
+def _with_point_load():
+    """A loss that warns: point loads are not written."""
+    from tekton_core.core.model import StructuralPointLoad
+
     model = _model()
     model.load_cases.append(StructuralLoadCase(id=1, name="G"))
-    model.member_loads.append(StructuralMemberLoad(id=1, member_id=1, load_case_id=1))
+    model.point_loads.append(StructuralPointLoad(id=1, node_id=2, load_case_id=1))
+    return model
 
-    assert SAFExporter(model).export(_path()) is True
+
+def test_warnings_do_not_block_an_export():
+    assert SAFExporter(_with_point_load()).export(_path()) is True
 
 
 def test_the_exporter_reports_its_losses_on_the_object():
     """So a caller - the worker, a component - can show them rather than
     relying on whatever was printed to a console nobody is reading."""
-    model = _model()
-    model.load_cases.append(StructuralLoadCase(id=1, name="G"))
-    model.member_loads.append(StructuralMemberLoad(id=1, member_id=1, load_case_id=1))
+    model = _with_point_load()
 
     exporter = SAFExporter(model)
     exporter.export(_path())

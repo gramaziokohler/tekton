@@ -218,5 +218,47 @@ SHEETS = {
     "Load type",
     "Duration",
     "Id"
+  ],
+  # SAF 1.0.5 as RFEM 6.16 reads it (export_import/SafData/SafData_1_0_5.xml):
+  # no Vector, 2D Member Region / Opening or Parent ID columns yet
+  "StructuralCurveAction": [
+    "Name",
+    "Type",
+    "Force action",
+    "Distribution",
+    "Direction",
+    "Value 1 [kN/m]",
+    "Value 2 [kN/m]",
+    "Member",
+    "Member Rib",
+    "2D Member",
+    "Edge",
+    "Internal edge",
+    "Load case",
+    "Coordinate system",
+    "Location",
+    "Coordinate definition",
+    "Origin",
+    "Extent",
+    "Start point [m]",
+    "End point [m]",
+    "Eccentricity ey [mm]",
+    "Eccentricity ez [mm]",
+    "Id"
+  ],
+  # SAF 1.0.5: then per load case n the indexed "Load factor n", "Multiplier
+  # n", "Load case name n" (built by the exporter, as many as the longest
+  # combination needs), then "Id". No "Type" column in 1.0.5.
+  "StructuralLoadCombination": [
+    "Name",
+    "Description",
+    "Category",
+    "National standard"
+  ],
+  # saf.guide, structural-analysis-elements/structuralcurvemembervarying: then
+  # per span n "Cross sections n", "Span n", "Alignment n", then "Id". A member
+  # names its definition in "Arbitrary definition".
+  "StructuralCurveMemberVarying": [
+    "Name"
   ]
 }
