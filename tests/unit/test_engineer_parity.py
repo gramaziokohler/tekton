@@ -368,3 +368,11 @@ def test_a_rectangle_goes_to_rfem_by_its_parameters_not_its_name():
         StructuralSection(id=1, name="R_M1 0.28/1", material_id=1, width=0.28, height=1.0))
     assert (cs.b, cs.h) == (0.28, 1.0)
     assert cs.name == ""  # RFEM names it from the parameters
+
+
+def test_the_groups_come_before_the_continuous_sets():
+    model = _portal(girder_set="girder-1")
+    for beam in model.elements():
+        beam.attributes["member_group"] = "Columns" if beam.attributes["category"] == "vcolumn" else "Beams x"
+    sets = TimberToStructural().translate(model).member_sets
+    assert [s.name for s in sets[:2]] == ["Beams x", "Columns"] and sets[2].set_type == "continuous"
