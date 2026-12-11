@@ -263,3 +263,24 @@ def test_sia_design_on_the_wizard_route_uses_a_moisture_class_and_keeps_the_sia_
     assert all(app.objects[("DesignSituation", n)].active_for_timber_design for n in (1, 2, 3, 4))
     assert report["combinations"] == "RFEM's wizard (SIA)"
     assert "warning" not in report
+
+
+def test_design_covers_the_beam_sets_and_leaves_the_groups_out():
+    app = ApplicationStub()
+    report = setup_timber_design(Conn(app), Model(), member_sets=[3, 5])
+
+    for name in ("TimberDesignUlsConfiguration", "TimberDesignSlsConfiguration"):
+        config = app.objects[(name, 1)]
+        assert config.assigned_to_all_members
+        assert config.HasField("assigned_to_all_member_sets") and not config.assigned_to_all_member_sets
+        assert list(config.assigned_to_member_sets) == [3, 5]
+    assert report["member_sets"] == 2
+
+
+def test_without_sets_rfem_keeps_all_member_sets():
+    app = ApplicationStub()
+    setup_timber_design(Conn(app), Model())
+
+    uls = app.objects[("TimberDesignUlsConfiguration", 1)]
+    assert not uls.HasField("assigned_to_all_member_sets")
+    assert list(uls.assigned_to_member_sets) == []

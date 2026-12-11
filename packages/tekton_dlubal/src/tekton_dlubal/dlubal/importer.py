@@ -315,7 +315,10 @@ class DlubalImporter:
             # nothing configured makes RFEM calculate nothing - so it is
             # switched off explicitly when design is not asked for.
             if self.design:
-                self.design_report = setup_timber_design(conn, structural_model, service_class=self.service_class)
+                beam_sets = [numbering.member_set(s.id) for s in getattr(structural_model, "member_sets", [])
+                             if getattr(s, "set_type", "continuous") == "continuous"]
+                self.design_report = setup_timber_design(conn, structural_model, service_class=self.service_class,
+                                                         member_sets=beam_sets)
                 print("Timber design: " + ", ".join(f"{k}={v}" for k, v in self.design_report.items()))
             else:
                 disable_timber_design(conn)
