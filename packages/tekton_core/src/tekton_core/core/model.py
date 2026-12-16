@@ -250,7 +250,10 @@ class StructuralAreaLoad:
     the 45-degree / centroid rule). A backend that can carry the area itself -
     RFEM's load transfer surface (Lastuebertragungsflaeche) - may drop those
     and build its own from ``panels``: each the loaded field's corner nodes
-    (counter-clockwise in plan) and the members along its edges.
+    (counter-clockwise in plan) and the members along its edges - or, for a
+    floor with free edges (:func:`~tekton_core.core.load_distribution.apply_outline_load`),
+    ``{"outline": [[x, y, z], ...], "members": [...]}``: its outline's corners
+    (no nodes yet) and the members inside it.
     """
     id: int
     load_case_id: int

@@ -364,3 +364,38 @@ def test_a_hung_wall_has_a_free_foot():
     (surface,) = [o for o in objects if type(o).__name__ == "Surface"]
     assert list(surface.loaded_lines) == []
     assert not any(type(o).__name__ == "LineSupport" for o in objects)
+
+
+def test_an_outline_load_is_one_transfer_surface_on_new_corners_loading_the_members_inside():
+    from types import SimpleNamespace
+
+    from compas.geometry import Point, Vector
+
+    from tekton_core.core.model import StructuralAreaLoad, StructuralModel, StructuralNode
+    from tekton_dlubal.dlubal.mappers.mapper_loads import LoadMapper
+    from tekton_dlubal.dlubal.mappers.mapper_sets import LoadTransferMapper
+    from tekton_dlubal.dlubal.numbering import Numbering
+
+    model = StructuralModel()
+    model.nodes = [StructuralNode(id=n, point=Point(4 * (n - 1), 0, 3)) for n in (1, 2, 3)]
+    model.members = [StructuralMember(id=m, node_start=m, node_end=m + 1, section_id=1) for m in (1, 2)]
+    outline = [[-2, -2, 3], [10, -2, 3], [10, 2, 3], [-2, 2, 3]]
+    model.area_loads = [StructuralAreaLoad(id=1, load_case_id=5, pressure=Vector(0, 0, -3.0), member_load_ids=[7, 8],
+                                           transfer_surface=True, panels=[{"outline": outline, "members": [1, 2]}])]
+    api = SimpleNamespace(structure_core=rfem.structure_core)
+    from tekton_core.core.backend_map import BackendMap
+
+    numbering = Numbering(BackendMap("rfem"))
+    for m in (1, 2):  # as the push numbers the members first
+        numbering.member(m)
+    loads = LoadMapper(rfem.structure_core, getattr(rfem, "loads", None), numbering=numbering)
+    mapper = LoadTransferMapper(api, numbering, loads)
+    assert mapper.skipped_member_loads(model) == {7, 8}
+    objects = mapper.build(_RFEM(), model)
+    kinds = [type(o).__name__ for o in objects]
+    assert kinds.count("Node") == 4 and kinds.count("Line") == 4 and kinds.count("Surface") == 1
+    (surface,) = [o for o in objects if type(o).__name__ == "Surface"]
+    assert surface.type == rfem.structure_core.Surface.TYPE_LOAD_TRANSFER
+    assert list(surface.loaded_members) == [1, 2] and len(surface.boundary_lines) == 4
+    (load,) = [o for o in objects if type(o).__name__ == "SurfaceLoad"]
+    assert list(load.surfaces) == [surface.no]

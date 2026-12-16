@@ -402,3 +402,32 @@ def test_a_hung_wall_hands_all_of_it_to_the_beam():
     apply_wall_load(model, spec)
     assert {l.member_id: l.force.y for l in model.member_loads} == {1: pytest.approx(-2.0)}
     assert model.wall_loads[0].panels[0]["supported"] is False
+
+
+# --- a pressure over an outline (a deck with free edges) ---------------------
+
+def test_an_outline_load_reaches_the_members_inside_it_and_keeps_the_total():
+    """A 2 x 2 grid of 1 m fields, the outline 1 m out all round (a cantilevered deck): every
+    member inside, the total pressure x the outline's area, one outline panel for RFEM."""
+    from tekton_core.core.load_distribution import apply_outline_load
+
+    model = grid(2, 2, legs=[(0, 0)])
+    outline = [[-1.0, -1.0, 0.0], [3.0, -1.0, 0.0], [3.0, 3.0, 0.0], [-1.0, 3.0, 0.0]]
+    info = apply_outline_load(model, {"pressure": (0, 0, -2.0), "load_case_id": 4, "outline": outline,
+                                      "transfer_surface": True})
+    assert info["members"] == 12 and info["area"] == pytest.approx(16.0)
+    length = lengths(model)
+    assert sum(-l.force[2] * length[l.member_id] for l in model.member_loads) == pytest.approx(32.0)
+    (area,) = model.area_loads
+    assert area.transfer_surface and area.load_case_id == 4
+    (panel,) = area.panels
+    assert panel["outline"] == outline and sorted(panel["members"]) == list(range(1, 13))  # not the leg
+
+
+def test_an_outline_without_members_inside_is_not_applied():
+    from tekton_core.core.load_distribution import apply_outline_load
+
+    model = grid(1, 1)
+    report = []
+    apply_outline_load(model, {"pressure": (0, 0, -1.0), "outline": [[5, 5, 0], [6, 5, 0], [6, 6, 0]]}, report=report)
+    assert not model.member_loads and not model.area_loads and "NOT applied" in report[0]
