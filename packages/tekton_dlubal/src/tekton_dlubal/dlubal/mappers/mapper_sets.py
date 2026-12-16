@@ -137,14 +137,22 @@ class LoadTransferMapper:
         points = {n.id: n.point for n in structural_model.nodes}
         self._ends = {m.id: (m.node_start, m.node_end) for m in structural_model.members}
 
+        self._counters = {
+            "node": max([n.no for n in application.get_object_list([core.Node()])] + [0]),
+        }
         surfaces_for = {}  # field key (sorted member ids) -> [(surface key, number)]
         objects, fallback = [], []
         for area in areas:
             numbers, keys = [], []
             for panel in area.panels:
                 key = tuple(sorted(str(m) for m in panel["members"]))
+                if "outline" in panel:
+                    key = ("outline",) + key
                 if key not in surfaces_for:
-                    made = self._field_surfaces(panel, key, points, line_of, objects, getattr(area, "span", None))
+                    if "outline" in panel:
+                        made = self._outline_surface(panel, key, line_of, objects)
+                    else:
+                        made = self._field_surfaces(panel, key, points, line_of, objects, getattr(area, "span", None))
                     if made is None:
                         fallback.append((area, panel))
                         continue
@@ -158,6 +166,9 @@ class LoadTransferMapper:
         # The fields that stay member loads: their own share, by the same rule as before.
         for area, panel in fallback:
             self.report["fields_as_member_loads"] += 1
+            if "outline" in panel:  # as the neutral model spread it: by length
+                objects.extend(self._outline_member_loads(area, panel, points))
+                continue
             shape = {"points": panel["points"], "edges": [tuple(e) for e in panel["edges"]]}
             one_way = one_way_widths(shape, area.span) if getattr(area, "span", None) else None
             widths = one_way[0] if one_way else edge_widths(shape)[0]
@@ -168,6 +179,73 @@ class LoadTransferMapper:
                     force=Vector(p[0] * width, p[1] * width, p[2] * width))
                 objects.extend(self.load_mapper.map_member_load(load))
         return objects
+
+    def _number(self, category, key):
+        """A stable number from the push's map; without one, the next free after RFEM's own."""
+        if getattr(self.numbering, "map", None) is not None:
+            return self.numbering.map.number_for(category, key)
+        self._counters[category] = self._counters.get(category, 0) + 1
+        return self._counters[category]
+
+    def _outline_surface(self, panel, key, line_of, objects):
+        """One plane load transfer surface on an outline (a floor with free edges): its corners
+        new nodes, its edges new lines (no member: free), the members inside it loaded - RFEM
+        shares the load out to them. Returns ``[(surface key, number)]``, or None (a member
+        without its line, fewer than three corners, not plane)."""
+        from compas.geometry import Point
+
+        from tekton_dlubal.dlubal.conventions import point_to_dlubal
+
+        outline = [list(p) for p in panel["outline"]]
+        loaded = [self.numbering.member(m) for m in panel["members"]]
+        if len(outline) < 3 or not loaded or not all(line_of.get(n) for n in loaded):
+            return None
+        if _out_of_plane(outline) > PLANARITY_TOLERANCE:
+            return None
+        core = self.api.structure_core
+        surface_key = self._key(key)
+        corners = []
+        for i, p in enumerate(outline):
+            no = self._number("node", "{}:corner{}".format(surface_key, i))
+            x, y, z = point_to_dlubal(Point(*p))
+            objects.append(core.Node(no=no, coordinate_1=x, coordinate_2=y, coordinate_3=z))
+            corners.append(no)
+        boundary = []
+        for a, b in zip(corners, corners[1:] + corners[:1]):
+            objects.append(core.Line(no=self._next_line, definition_nodes=[a, b], type="TYPE_POLYLINE"))
+            boundary.append(self._next_line)
+            self._next_line += 1
+        no = self.numbering.surface(surface_key)
+        objects.append(self._surface(no, boundary, loaded))
+        self.report["surfaces"] += 1
+        self.report["outline_surfaces"] = self.report.get("outline_surfaces", 0) + 1
+        return [(surface_key, no)]
+
+    def _outline_member_loads(self, area, panel, points):
+        """An outline whose surface could not be built: the pressure spread over its members by
+        length (pressure x area / their total length), as the neutral model has it."""
+        from compas.geometry import Vector
+
+        from tekton_core.core.load_distribution import _signed_area
+        from tekton_core.core.model import StructuralMemberLoad
+
+        ends = getattr(self, "_ends", {})
+        lengths = {}
+        for m in panel["members"]:
+            if m in ends and all(n in points for n in ends[m]):
+                a, b = (points[n] for n in ends[m])
+                lengths[m] = math.hypot(b[0] - a[0], b[1] - a[1])
+        total = sum(lengths.values())
+        if total <= 0.0:
+            return []
+        per_metre = abs(_signed_area(panel["outline"])) / total
+        p = area.pressure
+        out = []
+        for m in lengths:
+            load = StructuralMemberLoad(id=0, member_id=m, load_case_id=area.load_case_id,
+                                        force=Vector(p[0] * per_metre, p[1] * per_metre, p[2] * per_metre))
+            out.extend(self.load_mapper.map_member_load(load))
+        return out
 
     def _field_surfaces(self, panel, key, points, line_of, objects, span=None):
         """One plane load transfer surface for a planar field, triangles for a warped one.

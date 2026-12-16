@@ -564,6 +564,92 @@ def apply_area_load(structural, load, to_meters=1.0, report=None):
     return info
 
 
+# --- a pressure over an outline -----------------------------------------------
+
+def outline_members(model, outline, level=None, tol=1e-3, band=None, slope=None):
+    """The horizontal members of a level (:func:`level_members`) whose middle lies inside the
+    plan ``outline`` (a closed polygon [(x, y[, z]), ...]): ``(z, [(member, start, end), ...])``."""
+    z, members = level_members(model, level=level, tol=tol, band=band, slope=slope)
+    inside = []
+    for member, a, b in members:
+        mid = (0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]))
+        if point_in_regions(mid, [outline]):
+            inside.append((member, a, b))
+    return z, inside
+
+
+def apply_outline_load(structural, load, to_meters=1.0, report=None):
+    """One pressure over a plan ``outline``, handed to every horizontal member inside it: a floor
+    plate that is not modelled and whose edges are free (no beam along them - a cantilevered
+    deck), so it has no closed fields for :func:`apply_area_load`.
+
+    ``load``: ``pressure``, ``load_case_id``, ``outline`` (one polygon [(x, y, z), ...], document
+    units, scaled by ``to_meters``), ``level``, ``band``, ``slope``, ``transfer_surface``, ``name``.
+
+    A backend that can - RFEM - carries it as one load transfer surface on the outline, its
+    corners new nodes, the members inside it loaded (:class:`StructuralAreaLoad` with one panel
+    ``{"outline": [[x, y, z], ...], "members": [...]}``): RFEM shares the load out. Every
+    backend also gets member loads, which that surface replaces: the total spread over the
+    members by length (pressure x area / their total length) - it keeps the total, not how a
+    plate would share it out. Returns ``{"level", "area", "total", "members"}``.
+
+    Plain Python 3.9: it runs inside Rhino.
+    """
+    from compas.geometry import Vector
+
+    from tekton_core.core.model import StructuralAreaLoad
+    from tekton_core.core.model import StructuralMemberLoad
+
+    report = report if report is not None else []
+    outline = [[c * to_meters for c in point] for point in load["outline"]]
+    level = load.get("level")
+    level = None if level is None else level * to_meters
+    band = load.get("band")
+    band = None if band is None else band * to_meters
+    slope = load.get("slope")
+    if band is not None and slope is None:
+        slope = 0.25
+    case = load.get("load_case_id", 1)
+    name = load.get("name") or "LC {}".format(case)
+    z, members = outline_members(structural, outline, level=level, band=band, slope=slope)
+    area = abs(_signed_area(outline))
+    px, py, pz = (float(v) for v in load["pressure"])
+    info = {"level": z, "area": area, "total": math.sqrt(px * px + py * py + pz * pz) * area,
+            "members": len(members)}
+    lengths = [math.hypot(b[0] - a[0], b[1] - a[1]) for _, a, b in members]
+    if not members or sum(lengths) <= 0.0:
+        report.append("Outline load ({}): no horizontal members inside the outline - NOT applied.".format(name))
+        return info
+    per_metre = area / sum(lengths)  # m2 per m of member
+    next_id = max([m.id for m in structural.member_loads] or [0]) + 1
+    ids = []
+    for member, _, _ in members:
+        structural.member_loads.append(StructuralMemberLoad(
+            id=next_id, member_id=member.id, load_case_id=case,
+            force=Vector(px * per_metre, py * per_metre, pz * per_metre)))
+        ids.append(next_id)
+        next_id += 1
+    areas = getattr(structural, "area_loads", None)
+    if areas is None:
+        structural.area_loads = areas = []
+    if z is not None:
+        outline = [[p[0], p[1], z] for p in outline]  # the surface on the members' level
+    transfer = bool(load.get("transfer_surface", False))
+    areas.append(StructuralAreaLoad(
+        id=max([a.id for a in areas] or [0]) + 1,
+        load_case_id=case,
+        pressure=Vector(px, py, pz),
+        name=load.get("name"),
+        panels=[{"outline": outline, "members": [m.id for m, _, _ in members]}],
+        member_load_ids=ids,
+        transfer_surface=transfer,
+    ))
+    report.append("Outline load {} kN/m2, LC {}: level z = {:.3f} m, {:.1f} m2, {:.1f} kN on {} members{}".format(
+        [round(v, 3) for v in (px, py, pz)], case, z, area, info["total"], len(members),
+        "; RFEM: one load transfer surface" if transfer else " (spread by length)"))
+    return info
+
+
 # --- beam-relative ranges -----------------------------------------------------------
 
 def element_ranges(model, member_ids):
